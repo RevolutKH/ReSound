@@ -38,6 +38,7 @@ struct SearchView: View {
                 }
                 .padding(.vertical, 12)
             }
+            .deckClearance()
             .scrollDismissesKeyboard(.immediately)
             .background(Theme.background.ignoresSafeArea())
             .navigationTitle("Cerca")

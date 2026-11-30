@@ -44,6 +44,7 @@ struct HomeView: View {
                 .padding(.top, 12)
                 .padding(.bottom, 24)
             }
+            .deckClearance()
             .scrollIndicators(.hidden)
             .background(Theme.background.ignoresSafeArea())
             .safeAreaInset(edge: .top, spacing: 0) {

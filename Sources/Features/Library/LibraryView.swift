@@ -17,6 +17,7 @@ struct LibraryView: View {
                 }
                 .listRowBackground(Color.white.opacity(0.06))
             }
+            .deckClearance()
             .darkListStyle()
             .navigationTitle("Libreria")
             .navigationDestination(for: LibrarySection.self) { section in
@@ -82,6 +83,7 @@ struct ArtistsView: View {
                 }
             }
         }
+        .deckClearance()
         .listStyle(.plain)
         .darkListStyle()
         .overlay { if isLoading && indexes.isEmpty { ProgressView().tint(.white) } }
@@ -172,6 +174,7 @@ struct ArtistDetailView: View {
             }
             .padding(.bottom, 30)
         }
+        .deckClearance()
         .background(Theme.background.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
         .task { if full == nil { await load() } }
@@ -251,6 +254,7 @@ struct AlbumsView: View {
                 ProgressView().tint(.white).padding(30)
             }
         }
+        .deckClearance()
         .background(Theme.background.ignoresSafeArea())
         .navigationTitle("Album")
         .toolbar {
@@ -326,6 +330,7 @@ struct SongsView: View {
                     .listRowBackground(Color.clear)
             }
         }
+        .deckClearance()
         .listStyle(.plain)
         .darkListStyle()
         .navigationTitle("Brani")
@@ -403,6 +408,7 @@ struct PlaylistsView: View {
                 .listRowBackground(Color.clear)
             }
         }
+        .deckClearance()
         .listStyle(.plain)
         .darkListStyle()
         .overlay { if isLoading && playlists.isEmpty { ProgressView().tint(.white) } }
@@ -499,6 +505,7 @@ struct PlaylistDetailView: View {
                 .listRowBackground(Color.clear)
             }
         }
+        .deckClearance()
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .background(
@@ -560,6 +567,7 @@ struct FavoritesView: View {
             }
             .padding(.vertical, 8)
         }
+        .deckClearance()
         .background(Theme.background.ignoresSafeArea())
         .navigationTitle("Preferiti")
         .task { await load() }

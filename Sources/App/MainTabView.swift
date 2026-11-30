@@ -48,10 +48,8 @@ struct MainTabView: View {
         TabView(selection: $tab) {
             ForEach(AppTab.allCases, id: \.self) { item in
                 screen(for: item)
-                    // Lascia spazio in fondo: l'ultima riga non finisce sotto il modulo.
-                    .safeAreaInset(edge: .bottom, spacing: 0) {
-                        Color.clear.frame(height: deckHeight + 16)
-                    }
+                    // Ogni lista lascia in fondo lo spazio del modulo (vedi deckClearance).
+                    .environment(\.deckInset, deckHeight + 20)
                     .toolbar(.hidden, for: .tabBar)
                     .tag(item)
             }

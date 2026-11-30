@@ -31,6 +31,7 @@ struct AlbumDetailView: View {
             }
             .padding(.bottom, 40)
         }
+        .deckClearance()
         .background(background)
         .navigationBarTitleDisplayMode(.inline)
         .task { if fullAlbum == nil { await load() } }

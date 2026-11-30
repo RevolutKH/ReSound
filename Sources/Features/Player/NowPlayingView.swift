@@ -32,7 +32,7 @@ struct NowPlayingView: View {
     var body: some View {
         ZStack {
             LiveBackground(palette: player.palette, bpm: bpm, isPlaying: player.isPlaying,
-                           pulse: { player.currentPulse() }, energy: { player.currentEnergy() })
+                           energy: { player.currentEnergy() })
 
             HiddenVolumeView(controller: volume)
                 .frame(width: 1, height: 1)
@@ -153,13 +153,10 @@ struct NowPlayingView: View {
     }
 
     private func artwork(_ song: Song) -> some View {
-        TimelineView(.animation(paused: !player.isPlaying || reduceMotion)) { _ in
-            let beat = player.currentPulse()
-            let amp = bpm >= 115 ? 0.04 : 0.018
-            ArtworkImage(coverArt: song.coverArt, size: 800, cornerRadius: 24)
-                .frame(width: artSize, height: artSize)
-                .scaleEffect(player.isPlaying ? 1 + beat * amp : 0.92)
-        }
+        // La copertina sta ferma: si rimpicciolisce solo un poco quando è in pausa.
+        ArtworkImage(coverArt: song.coverArt, size: 800, cornerRadius: 24)
+            .frame(width: artSize, height: artSize)
+            .scaleEffect(player.isPlaying ? 1 : 0.92)
         .shadow(color: player.palette.key.glow.opacity(0.45), radius: 30, y: 16)
         .offset(x: volumeOpen ? -40 : 0)
         .frame(maxWidth: .infinity)
