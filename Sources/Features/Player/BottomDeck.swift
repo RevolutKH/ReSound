@@ -81,9 +81,8 @@ struct MiniPlayerPanel: View {
                             .lineLimit(1)
                         ProgressLEDs(progress: player.progress,
                                      accent: player.palette.accent,
-                                     bpm: player.effectiveBPM,
                                      isPlaying: player.isPlaying && !reduceMotion,
-                                     analysis: player.analysis)
+                                     pulse: { player.currentPulse() })
                             .padding(.top, 3)
                     }
                     Spacer(minLength: 4)
@@ -160,14 +159,13 @@ struct MiniPlayerPanel: View {
 struct ProgressLEDs: View {
     var progress: Double
     var accent: Color
-    var bpm: Double
     var isPlaying: Bool
-    var analysis: AudioAnalysis? = nil
+    var pulse: () -> Double
     private let count = 24
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !isPlaying)) { timeline in
-            let beat = isPlaying ? BeatClock.live(analysis, fallbackBPM: bpm) : 0
+        TimelineView(.animation(paused: !isPlaying)) { _ in
+            let beat = isPlaying ? pulse() : 0
             let lit = Int((progress * Double(count)).rounded(.down))
             HStack(spacing: 2) {
                 ForEach(0..<count, id: \.self) { i in

@@ -21,6 +21,7 @@ struct NowPlayingView: View {
     @State private var newPlaylistName = ""
     @State private var showAddToPlaylist = false
     @State private var toast: String?
+    @State private var dismissOffset: CGFloat = 0
 
     private let artSize: CGFloat = 260
     private let spring = Animation.spring(response: 0.42, dampingFraction: 0.74)
@@ -30,7 +31,7 @@ struct NowPlayingView: View {
 
     var body: some View {
         ZStack {
-            LiveBackground(palette: player.palette, bpm: bpm, isPlaying: player.isPlaying, analysis: player.analysis)
+            LiveBackground(palette: player.palette, bpm: bpm, isPlaying: player.isPlaying, pulse: { player.currentPulse() })
 
             HiddenVolumeView(controller: volume)
                 .frame(width: 1, height: 1)
@@ -56,6 +57,8 @@ struct NowPlayingView: View {
         }
         .font(.doto(15))
         .foregroundStyle(Theme.ink)
+        .clipShape(RoundedRectangle(cornerRadius: dismissOffset > 0 ? 40 : 0, style: .continuous))
+        .offset(y: dismissOffset)
         .sheet(isPresented: $showQueue) {
             QueueView()
                 .presentationDetents([.medium, .large])
@@ -107,6 +110,23 @@ struct NowPlayingView: View {
         .padding(.bottom, 8)
     }
 
+    /// Trascina giù (dalla barra in alto o dalla copertina) per chiudere il player.
+    private var dismissDrag: some Gesture {
+        DragGesture(minimumDistance: 15)
+            .onChanged { value in
+                guard value.translation.height > 0,
+                      abs(value.translation.height) > abs(value.translation.width) else { return }
+                dismissOffset = value.translation.height
+            }
+            .onEnded { value in
+                if dismissOffset > 140 || value.predictedEndTranslation.height > 420 {
+                    dismiss()
+                } else {
+                    withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { dismissOffset = 0 }
+                }
+            }
+    }
+
     private var topBar: some View {
         HStack {
             HardKey(accessibilityLabel: "Chiudi player", action: { dismiss() }) {
@@ -114,7 +134,7 @@ struct NowPlayingView: View {
             }
             Spacer()
             HStack(spacing: 8) {
-                BeatLED(bpm: bpm, isPlaying: player.isPlaying, color: accent, analysis: player.analysis)
+                BeatLED(isPlaying: player.isPlaying, color: accent, pulse: { player.currentPulse() })
                 Text(player.isPlaying ? "LIVE" : "PAUSA")
                     .font(.doto(13, black: true))
                     .tracking(2)
@@ -124,11 +144,13 @@ struct NowPlayingView: View {
                 GlyphView(glyph: .list, size: 20)
             }
         }
+        .contentShape(Rectangle())
+        .gesture(dismissDrag)
     }
 
     private func artwork(_ song: Song) -> some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !player.isPlaying || reduceMotion)) { timeline in
-            let beat = BeatClock.live(player.analysis, fallbackBPM: bpm)
+        TimelineView(.animation(paused: !player.isPlaying || reduceMotion)) { _ in
+            let beat = player.currentPulse()
             let amp = bpm >= 115 ? 0.04 : 0.018
             ArtworkImage(coverArt: song.coverArt, size: 800, cornerRadius: 24)
                 .frame(width: artSize, height: artSize)
@@ -141,11 +163,22 @@ struct NowPlayingView: View {
         .animation(spring, value: player.isPlaying)
         .contentShape(Rectangle())
         .gesture(
-            DragGesture(minimumDistance: 30).onEnded { value in
-                guard abs(value.translation.width) > abs(value.translation.height) else { return }
-                if value.translation.width < -60 { Haptics.play(.medium); player.next() }
-                if value.translation.width > 60 { Haptics.play(.medium); player.previous(alwaysChangeTrack: true) }
-            }
+            DragGesture(minimumDistance: 20)
+                .onChanged { value in
+                    if value.translation.height > 0, abs(value.translation.height) > abs(value.translation.width) {
+                        dismissOffset = value.translation.height
+                    }
+                }
+                .onEnded { value in
+                    if abs(value.translation.width) > abs(value.translation.height) {
+                        if value.translation.width < -60 { Haptics.play(.medium); player.next() }
+                        if value.translation.width > 60 { Haptics.play(.medium); player.previous(alwaysChangeTrack: true) }
+                    } else if dismissOffset > 140 || value.predictedEndTranslation.height > 420 {
+                        dismiss()
+                        return
+                    }
+                    withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { dismissOffset = 0 }
+                }
         )
     }
 
@@ -388,15 +421,14 @@ struct NowPlayingView: View {
 // MARK: - LED che pulsa a tempo
 
 struct BeatLED: View {
-    var bpm: Double
     var isPlaying: Bool
     var color: Color
-    var analysis: AudioAnalysis? = nil
+    var pulse: () -> Double
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !isPlaying || reduceMotion)) { timeline in
-            let beat = isPlaying ? BeatClock.live(analysis, fallbackBPM: bpm) : 0
+        TimelineView(.animation(paused: !isPlaying || reduceMotion)) { _ in
+            let beat = isPlaying ? pulse() : 0
             Circle()
                 .fill(color)
                 .frame(width: 8, height: 8)
@@ -424,24 +456,28 @@ struct TickScrubBar: View {
         GeometryReader { geo in
             let width = max(geo.size.width, 1)
             Canvas { context, size in
-                let step: CGFloat = 9
-                let count = Int(size.width / step)
-                for i in 0...count {
-                    let x = CGFloat(i) * step
-                    let major = i % 5 == 0
-                    let tall: CGFloat
-                    if isDragging, let waveform, !waveform.isEmpty {
-                        let bin = min(Int(x / size.width * CGFloat(waveform.count)), waveform.count - 1)
-                        tall = max(3, CGFloat(waveform[max(bin, 0)]) * size.height)
-                    } else if isDragging {
-                        tall = major ? size.height : size.height * 0.72
-                    } else {
-                        tall = size.height * 0.55
+                if isDragging, let waveform, !waveform.isEmpty {
+                    // Forma d'onda: una barretta per ogni pezzo del brano, alta quanto il suo volume.
+                    let slot = size.width / CGFloat(waveform.count)
+                    let barWidth = max(slot * 0.6, 1)
+                    for (i, value) in waveform.enumerated() {
+                        let x = CGFloat(i) * slot
+                        let tall = max(2, CGFloat(value) * size.height)
+                        let played = Double((x + slot / 2) / size.width) <= fraction
+                        context.fill(Path(CGRect(x: x, y: (size.height - tall) / 2, width: barWidth, height: tall)),
+                                     with: .color(played ? accent : Theme.ink.opacity(0.32)))
                     }
-                    let y = (size.height - tall) / 2
-                    let played = Double(x / size.width) <= fraction
-                    context.fill(Path(CGRect(x: x, y: y, width: 2, height: tall)),
-                                 with: .color(played ? accent : Theme.ink.opacity(0.28)))
+                } else {
+                    let step: CGFloat = 9
+                    let count = Int(size.width / step)
+                    for i in 0...count {
+                        let x = CGFloat(i) * step
+                        let major = i % 5 == 0
+                        let tall: CGFloat = isDragging ? (major ? size.height : size.height * 0.72) : size.height * 0.55
+                        let played = Double(x / size.width) <= fraction
+                        context.fill(Path(CGRect(x: x, y: (size.height - tall) / 2, width: 2, height: tall)),
+                                     with: .color(played ? accent : Theme.ink.opacity(0.28)))
+                    }
                 }
                 let thumbX = size.width * CGFloat(fraction)
                 context.fill(Path(roundedRect: CGRect(x: thumbX - 2, y: 0, width: 4, height: size.height), cornerRadius: 2),

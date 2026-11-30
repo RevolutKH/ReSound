@@ -11,22 +11,6 @@ enum BeatClock {
         return exp(-phase * 5)
     }
 
-    /// Battito "vero": segue i colpi riconosciuti dall'orecchio mentre la musica suona.
-    /// Se il brano non ha colpi chiari (es. ambient) segue l'intensità del suono.
-    /// Se l'orecchio non sta ascoltando, usa il BPM.
-    static func live(_ analysis: AudioAnalysis?, fallbackBPM: Double,
-                     now: CFTimeInterval = CACurrentMediaTime()) -> Double {
-        if let s = analysis?.snapshot(), now - s.lastProcess < 1.0 {
-            if s.lastBeat > 0, now - s.lastBeat < 2.5 {
-                var dt = now - s.lastBeat
-                if dt < 0 { dt = s.previousBeat > 0 ? now - s.previousBeat : 0 }
-                return exp(-max(dt, 0) * 6)
-            }
-            return Double(s.level)
-        }
-        return pulse(at: now, bpm: fallbackBPM)
-    }
-
     /// BPM da usare: quello del file se c'è, altrimenti un passo medio.
     static func effectiveBPM(_ bpm: Int?) -> Double {
         if let bpm, bpm > 30 { return Double(bpm) }
@@ -39,17 +23,18 @@ struct LiveBackground: View {
     var palette: AlbumPalette
     var bpm: Double
     var isPlaying: Bool
-    var analysis: AudioAnalysis? = nil
+    /// Valore del battito in questo istante (0…1), letto a ogni fotogramma.
+    var pulse: () -> Double = { 0 }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let animate = isPlaying && !reduceMotion
         let energetic = bpm >= 115
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !animate)) { timeline in
+        TimelineView(.animation(paused: !animate)) { timeline in
             let t = timeline.date.timeIntervalSinceReferenceDate
             let speed = bpm / 120
-            let beat = animate ? BeatClock.live(analysis, fallbackBPM: bpm) : 0
+            let beat = animate ? pulse() : 0
             let amp = energetic ? 0.12 : 0.05
 
             GeometryReader { geo in
@@ -67,6 +52,7 @@ struct LiveBackground: View {
                                    startPoint: .top, endPoint: .bottom)
                 }
                 .hueRotation(.degrees(animate ? sin(t / 9) * 14 : 0))
+                .drawingGroup()
             }
         }
         .ignoresSafeArea()

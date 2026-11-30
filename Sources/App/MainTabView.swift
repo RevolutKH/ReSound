@@ -35,30 +35,38 @@ enum AppTab: Hashable, CaseIterable {
     }
 }
 
-/// Struttura principale: le sezioni restano tutte "vive" (non perdono la posizione),
-/// e in basso c'è un unico modulo con mini-player e tasti.
+/// Struttura principale: schede di iOS con la loro barra nascosta,
+/// e al suo posto il nostro modulo (mini-player + 5 tasti).
 struct MainTabView: View {
     @Environment(PlayerController.self) private var player
     @State private var tab: AppTab = .home
+    @State private var deckHeight: CGFloat = 90
 
     var body: some View {
         @Bindable var player = player
 
-        ZStack {
+        TabView(selection: $tab) {
             ForEach(AppTab.allCases, id: \.self) { item in
                 screen(for: item)
-                    .opacity(tab == item ? 1 : 0)
-                    .allowsHitTesting(tab == item)
-                    .accessibilityHidden(tab != item)
+                    // Lascia spazio in fondo: l'ultima riga non finisce sotto il modulo.
+                    .safeAreaInset(edge: .bottom, spacing: 0) {
+                        Color.clear.frame(height: deckHeight)
+                    }
+                    .toolbar(.hidden, for: .tabBar)
+                    .tag(item)
             }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+        .overlay(alignment: .bottom) {
             BottomDeck(tab: $tab)
+                .onGeometryChange(for: CGFloat.self) { proxy in
+                    proxy.size.height
+                } action: { height in
+                    deckHeight = height
+                }
         }
-        .sheet(isPresented: $player.showFullPlayer) {
+        .fullScreenCover(isPresented: $player.showFullPlayer) {
             NowPlayingView()
-                .presentationDragIndicator(.hidden)
-                .presentationCornerRadius(32)
+                .presentationBackground(.clear)
         }
     }
 

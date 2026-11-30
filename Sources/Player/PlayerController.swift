@@ -25,10 +25,13 @@ final class PlayerController {
     private(set) var currentArtwork: UIImage?
     /// Colori presi dalla copertina in ascolto.
     private(set) var palette: AlbumPalette = .standard
-    /// Forma d'onda del brano attuale (quando il file è nel buffer).
-    private(set) var waveform: [Float]?
-    /// BPM riconosciuto ascoltando l'audio (se il file non lo dichiara).
-    private(set) var detectedBPM: Int?
+    /// Analisi del brano attuale (colpi, BPM, forma d'onda), pronta quando il file è nel buffer.
+    private(set) var trackAnalysis: TrackAnalysis?
+
+    /// Forma d'onda del brano attuale.
+    var waveform: [Float]? { trackAnalysis?.waveform }
+    /// BPM trovato analizzando il brano.
+    var detectedBPM: Int? { trackAnalysis.map { Int($0.bpm.rounded()) } }
     var repeatMode: RepeatMode = .off
     var showFullPlayer = false
 
@@ -64,8 +67,6 @@ final class PlayerController {
     private enum Keys { static let crossfade = "player.crossfade" }
 
     @ObservationIgnored var client: SubsonicClient?
-    /// L'"orecchio": le animazioni lo leggono per andare a tempo.
-    let analysis = AudioAnalysis()
 
     private let playerA = AVPlayer()
     private let playerB = AVPlayer()
@@ -259,10 +260,8 @@ final class PlayerController {
         duration = 0
         currentArtwork = nil
         palette = .standard
-        waveform = nil
-        detectedBPM = nil
+        trackAnalysis = nil
         showFullPlayer = false
-        analysis.reset()
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
     }
 
@@ -278,15 +277,7 @@ final class PlayerController {
         } else {
             return nil
         }
-        let item = AVPlayerItem(url: url)
-        let analysis = self.analysis
-        let asset = item.asset
-        Task {
-            if let mix = await AudioTap.audioMix(for: asset, analysis: analysis) {
-                item.audioMix = mix
-            }
-        }
-        return item
+        return AVPlayerItem(url: url)
     }
 
     /// Cambio brano "secco" (tasti, tocco su un brano, inizio riproduzione).
@@ -308,9 +299,7 @@ final class PlayerController {
         scrobbledCurrent = false
         currentTime = 0
         duration = Double(song.duration ?? 0)
-        waveform = nil
-        detectedBPM = nil
-        analysis.reset()
+        trackAnalysis = nil
         updateNowPlaying()
         loadArtwork(for: song)
         prepareBuffer()
@@ -339,11 +328,21 @@ final class PlayerController {
             await TrackCache.shared.trim(keeping: keep)
             if let currentURL, let file = await TrackCache.shared.ensure(current, from: currentURL),
                self.currentSong?.id == current.id {
-                let wave = await WaveformStore.shared.waveform(for: current.id, file: file)
-                if self.currentSong?.id == current.id { self.waveform = wave }
+                let result = await AnalysisStore.shared.analysis(for: current.id, file: file)
+                if self.currentSong?.id == current.id, let result {
+                    self.trackAnalysis = result
+                    // Se il file non dichiara il BPM, i colori si adeguano a quello trovato.
+                    let energetic = self.effectiveBPM >= 115
+                    if current.bpm == nil, energetic != self.paletteIsEnergetic {
+                        await self.updatePalette(energetic: energetic)
+                    }
+                }
             }
+            // I prossimi brani: scaricati e analizzati in anticipo, così sono pronti subito.
             for (song, url) in upcomingDownloads {
-                _ = await TrackCache.shared.ensure(song, from: url)
+                if let file = await TrackCache.shared.ensure(song, from: url) {
+                    _ = await AnalysisStore.shared.analysis(for: song.id, file: file)
+                }
             }
         }
     }
@@ -477,19 +476,6 @@ final class PlayerController {
             duration = itemDuration
         }
 
-        // BPM riconosciuto dall'orecchio
-        let snapshot = analysis.snapshot()
-        if snapshot.bpm > 0 {
-            let rounded = Int(snapshot.bpm.rounded())
-            if detectedBPM != rounded { detectedBPM = rounded }
-            // Se il brano si rivela energico (o calmo), i colori si adeguano.
-            let energetic = effectiveBPM >= 115
-            if energetic != paletteIsEnergetic, currentSong?.bpm == nil {
-                paletteIsEnergetic = energetic
-                Task { await updatePalette(energetic: energetic) }
-            }
-        }
-
         // Regola classica: conta l'ascolto dopo metà brano o 4 minuti
         if !scrobbledCurrent, duration > 0, currentTime >= min(duration * 0.5, 240),
            let song = currentSong, let client {
@@ -498,6 +484,24 @@ final class PlayerController {
         }
 
         startCrossfadeIfNeeded()
+    }
+
+    // MARK: - Battito per le animazioni
+
+    /// Punto esatto del brano che stai ascoltando (letto a ogni fotogramma).
+    func playbackTime() -> Double {
+        let seconds = active.currentTime().seconds
+        return seconds.isFinite ? seconds : currentTime
+    }
+
+    /// Valore del battito adesso (0…1). Se l'analisi non è ancora pronta,
+    /// solo un respiro lento: niente finti colpi fuori tempo.
+    func currentPulse(now: Double = Date().timeIntervalSinceReferenceDate) -> Double {
+        guard isPlaying else { return 0 }
+        if let analysis = trackAnalysis, analysis.songId == currentSong?.id {
+            return analysis.pulse(at: playbackTime())
+        }
+        return 0.2 + 0.2 * sin(now * 2 * .pi * 0.22)
     }
 
     // MARK: - Osservatori

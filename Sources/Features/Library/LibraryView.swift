@@ -1,34 +1,43 @@
 import SwiftUI
 
+enum LibrarySection: Hashable {
+    case artists, albums, songs, playlists, favorites
+}
+
 struct LibraryView: View {
     var body: some View {
         NavigationStack {
             List {
                 Section {
-                    link("Artisti", icon: "music.mic") { ArtistsView() }
-                    link("Album", icon: "square.stack") { AlbumsView() }
-                    link("Brani", icon: "music.note") { SongsView() }
-                    link("Playlist", icon: "music.note.list") { PlaylistsView() }
-                    link("Preferiti", icon: "heart") { FavoritesView() }
+                    link("Artisti", icon: "music.mic", section: .artists)
+                    link("Album", icon: "square.stack", section: .albums)
+                    link("Brani", icon: "music.note", section: .songs)
+                    link("Playlist", icon: "music.note.list", section: .playlists)
+                    link("Preferiti", icon: "heart", section: .favorites)
                 }
                 .listRowBackground(Color.white.opacity(0.06))
             }
             .darkListStyle()
             .navigationTitle("Libreria")
+            .navigationDestination(for: LibrarySection.self) { section in
+                switch section {
+                case .artists: ArtistsView()
+                case .albums: AlbumsView()
+                case .songs: SongsView()
+                case .playlists: PlaylistsView()
+                case .favorites: FavoritesView()
+                }
+            }
             .musicDestinations()
         }
     }
 
-    private func link<Destination: View>(_ title: String,
-                                         icon: String,
-                                         @ViewBuilder destination: @escaping () -> Destination) -> some View {
-        NavigationLink {
-            destination()
-        } label: {
+    private func link(_ title: String, icon: String, section: LibrarySection) -> some View {
+        NavigationLink(value: section) {
             Label {
                 Text(title)
                     .font(.doto(20, black: true))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Theme.ink)
             } icon: {
                 Image(systemName: icon)
                     .foregroundStyle(Theme.accent)

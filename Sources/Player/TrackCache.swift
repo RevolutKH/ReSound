@@ -75,29 +75,68 @@ actor TrackCache {
     }
 }
 
-/// Forma d'onda del brano, calcolata dal file scaricato (120 barrette, da 0 a 1).
-actor WaveformStore {
-    static let shared = WaveformStore()
-    private var memory: [String: [Float]] = [:]
+/// Risultato dell'analisi di un brano (fatta sul file intero, come i programmi da DJ).
+struct TrackAnalysis: Sendable, Equatable {
+    let songId: String
+    /// Forma d'onda: 160 valori da 0 a 1 (volume medio di ogni pezzo del brano).
+    let waveform: [Float]
+    /// Posizione di ogni colpo, in secondi dall'inizio del brano.
+    let beats: [Double]
+    /// BPM trovato.
+    let bpm: Double
+    /// Intensità del suono, 10 valori al secondo, da 0 a 1.
+    let energy: [Float]
 
-    func waveform(for songId: String, file: URL, bins: Int = 120) async -> [Float]? {
+    func energy(at time: Double) -> Double {
+        guard !energy.isEmpty else { return 0.5 }
+        let index = min(max(Int(time * 10), 0), energy.count - 1)
+        return Double(energy[index])
+    }
+
+    /// Valore del battito in quell'istante: 1 sul colpo, poi scende fino al colpo dopo.
+    func pulse(at time: Double) -> Double {
+        guard !beats.isEmpty, bpm > 0 else { return energy(at: time) * 0.5 }
+        // Ricerca binaria dell'ultimo colpo prima di "time"
+        var low = 0
+        var high = beats.count - 1
+        if time < beats[0] { return energy(at: time) * 0.4 }
+        while low < high {
+            let mid = (low + high + 1) / 2
+            if beats[mid] <= time { low = mid } else { high = mid - 1 }
+        }
+        let dt = time - beats[low]
+        let period = 60 / bpm
+        let level = energy(at: time)
+        if dt > period * 1.6 {
+            // Nessun colpo qui (pausa, intro): segue solo l'intensità.
+            return level * 0.5
+        }
+        return exp(-dt * 7) * (0.55 + 0.45 * level)
+    }
+}
+
+actor AnalysisStore {
+    static let shared = AnalysisStore()
+    private var memory: [String: TrackAnalysis] = [:]
+
+    func analysis(for songId: String, file: URL) async -> TrackAnalysis? {
         if let cached = memory[songId] { return cached }
         let result = await Task.detached(priority: .utility) {
-            Self.compute(file: file, bins: bins)
+            Self.analyze(songId: songId, file: file)
         }.value
         if let result {
-            if memory.count > 30 { memory.removeAll() }
+            if memory.count > 20 { memory.removeAll() }
             memory[songId] = result
         }
         return result
     }
 
-    private static func compute(file: URL, bins: Int) -> [Float]? {
+    // MARK: - Analisi
+
+    private static func decodeMono8k(file: URL) -> [Float]? {
         let asset = AVURLAsset(url: file)
         guard let track = asset.tracks(withMediaType: .audio).first,
               let reader = try? AVAssetReader(asset: asset) else { return nil }
-
-        // Audio ridotto a mono 8 kHz: basta per la forma d'onda ed è velocissimo.
         let settings: [String: Any] = [
             AVFormatIDKey: kAudioFormatLinearPCM,
             AVLinearPCMBitDepthKey: 16,
@@ -112,36 +151,137 @@ actor WaveformStore {
         reader.add(output)
         guard reader.startReading() else { return nil }
 
-        var windows: [Float] = []
-        var peak: Int32 = 0
-        var counter = 0
+        var samples: [Float] = []
+        samples.reserveCapacity(8_000 * 300)
         while let buffer = output.copyNextSampleBuffer() {
             guard let block = CMSampleBufferGetDataBuffer(buffer) else { continue }
             let length = CMBlockBufferGetDataLength(block)
-            var samples = [Int16](repeating: 0, count: length / 2)
-            let status = samples.withUnsafeMutableBytes { raw in
+            var chunk = [Int16](repeating: 0, count: length / 2)
+            let status = chunk.withUnsafeMutableBytes { raw in
                 CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: length, destination: raw.baseAddress!)
             }
             guard status == kCMBlockBufferNoErr else { continue }
-            for sample in samples {
-                peak = max(peak, abs(Int32(sample)))
-                counter += 1
-                if counter == 400 {
-                    windows.append(Float(peak))
-                    peak = 0
-                    counter = 0
-                }
-            }
+            for value in chunk { samples.append(Float(value) / 32_768) }
         }
-        if counter > 0 { windows.append(Float(peak)) }
-        guard !windows.isEmpty else { return nil }
+        return samples.isEmpty ? nil : samples
+    }
 
-        var result = [Float](repeating: 0, count: bins)
-        for (i, value) in windows.enumerated() {
-            let bin = min(i * bins / windows.count, bins - 1)
-            result[bin] = max(result[bin], value)
+    private static func analyze(songId: String, file: URL) -> TrackAnalysis? {
+        guard let samples = decodeMono8k(file: file) else { return nil }
+        let hop = 80                       // 10 ms a 8 kHz → 100 valori al secondo
+        let frames = samples.count / hop
+        guard frames > 200 else { return nil }
+
+        // Energia totale e dei bassi (passa-basso ~150 Hz) per ogni pezzetto da 10 ms
+        let alpha = Float(1 - exp(-2 * Double.pi * 150 / 8_000))
+        var lowpass: Float = 0
+        var full = [Float](repeating: 0, count: frames)
+        var bass = [Float](repeating: 0, count: frames)
+        for f in 0..<frames {
+            var sumFull: Float = 0
+            var sumBass: Float = 0
+            let start = f * hop
+            for i in start..<(start + hop) {
+                let x = samples[i]
+                lowpass += alpha * (x - lowpass)
+                sumFull += x * x
+                sumBass += lowpass * lowpass
+            }
+            full[f] = sumFull / Float(hop)
+            bass[f] = sumBass / Float(hop)
         }
-        let top = result.max() ?? 1
-        return result.map { top > 0 ? $0 / top : 0 }
+
+        // "Forza degli attacchi": quanto sale l'energia da un pezzetto al successivo
+        var onset = [Float](repeating: 0, count: frames)
+        for f in 1..<frames {
+            let b = log(bass[f] + 1e-7) - log(bass[f - 1] + 1e-7)
+            let a = log(full[f] + 1e-7) - log(full[f - 1] + 1e-7)
+            onset[f] = max(0, b) + 0.4 * max(0, a)
+        }
+        let mean = onset.reduce(0, +) / Float(frames)
+        let centered = onset.map { $0 - mean }
+
+        // BPM: autocorrelazione tra 70 e 180 BPM, con preferenza intorno a 120
+        let minLag = 33, maxLag = 86
+        var correlation = [Float](repeating: 0, count: maxLag + 2)
+        for lag in (minLag - 1)...(maxLag + 1) {
+            var sum: Float = 0
+            var i = 0
+            while i + lag < frames {
+                sum += centered[i] * centered[i + lag]
+                i += 1
+            }
+            let bpm = 6_000 / Double(lag)
+            let preference = exp(-0.5 * pow(log2(bpm / 120) / 0.9, 2))
+            correlation[lag] = sum / Float(frames) * Float(preference)
+        }
+        var bestLag = minLag
+        for lag in minLag...maxLag where correlation[lag] > correlation[bestLag] { bestLag = lag }
+        let left = correlation[bestLag - 1], center = correlation[bestLag], right = correlation[bestLag + 1]
+        let denominator = left - 2 * center + right
+        let offset = abs(denominator) > 1e-9 ? 0.5 * (left - right) / denominator : 0
+        let period = Double(bestLag) + Double(max(min(offset, 0.5), -0.5))
+        let bpm = 6_000 / period
+
+        // Fase: dove cadono i colpi sulla griglia
+        var bestPhase = 0
+        var bestScore: Float = -1
+        for phase in 0..<bestLag {
+            var score: Float = 0
+            var position = Double(phase)
+            while Int(position) < frames {
+                score += onset[Int(position)]
+                position += period
+            }
+            if score > bestScore { bestScore = score; bestPhase = phase }
+        }
+
+        // Colpi: si segue la griglia, aggiustando ogni colpo sull'attacco più vicino (±30 ms)
+        var beats: [Double] = []
+        var predicted = Double(bestPhase)
+        while Int(predicted) < frames {
+            let p = Int(predicted)
+            var bestFrame = p
+            var bestValue: Float = 0
+            for f in max(p - 3, 0)...min(p + 3, frames - 1) where onset[f] > bestValue {
+                bestValue = onset[f]
+                bestFrame = f
+            }
+            let beatFrame = bestValue > mean * 1.5 ? bestFrame : p
+            beats.append(Double(beatFrame) / 100)
+            predicted = Double(beatFrame) + period
+        }
+
+        // Intensità a 10 valori al secondo
+        var energy: [Float] = []
+        var cursor = 0
+        while cursor < frames {
+            let end = min(cursor + 10, frames)
+            let avg = full[cursor..<end].reduce(0, +) / Float(end - cursor)
+            energy.append(avg.squareRoot())
+            cursor = end
+        }
+        let sortedEnergy = energy.sorted()
+        let high = max(sortedEnergy[Int(Double(sortedEnergy.count - 1) * 0.95)], 1e-6)
+        energy = energy.map { min($0 / high, 1) }
+
+        // Forma d'onda: volume medio per pezzo, con contrasto per far vedere strofe, ritornelli, pause
+        let bins = 160
+        var wave = [Float](repeating: 0, count: bins)
+        for b in 0..<bins {
+            let start = b * frames / bins
+            let end = max((b + 1) * frames / bins, start + 1)
+            let slice = full[start..<min(end, frames)]
+            wave[b] = (slice.reduce(0, +) / Float(max(slice.count, 1))).squareRoot()
+        }
+        let sortedWave = wave.sorted()
+        let low = sortedWave[Int(Double(bins - 1) * 0.05)] * 0.6
+        let top = max(sortedWave[Int(Double(bins - 1) * 0.97)], low + 1e-6)
+        wave = wave.map { value in
+            let normalized = min(max((value - low) / (top - low), 0), 1)
+            return max(0.06, pow(normalized, 1.6))
+        }
+
+        return TrackAnalysis(songId: songId, waveform: wave, beats: beats, bpm: bpm, energy: energy)
     }
 }
