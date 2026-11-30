@@ -13,7 +13,7 @@ struct RootView: View {
                 LoginView()
                     .transition(.opacity)
             case .loggedIn:
-                HomeView()
+                MainTabView()
                     .transition(.opacity)
             }
         }

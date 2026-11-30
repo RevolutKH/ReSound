@@ -118,4 +118,35 @@ final class SubsonicClient {
     func ping() async throws -> ServerInfo {
         try await request("ping", as: ServerInfo.self)
     }
+
+    // MARK: - Album
+
+    /// Liste di album. Tipi utili: "recent" (ascoltati di recente),
+    /// "newest" (aggiunti di recente), "frequent" (più ascoltati), "random".
+    func albumList(type: String, size: Int = 20, offset: Int = 0) async throws -> [Album] {
+        let response = try await request("getAlbumList2", query: [
+            URLQueryItem(name: "type", value: type),
+            URLQueryItem(name: "size", value: String(size)),
+            URLQueryItem(name: "offset", value: String(offset))
+        ], as: AlbumList2Response.self)
+        return response.albumList2?.album ?? []
+    }
+
+    /// Album completo, con l'elenco dei brani.
+    func album(id: String) async throws -> Album {
+        let response = try await request("getAlbum", query: [
+            URLQueryItem(name: "id", value: id)
+        ], as: AlbumResponse.self)
+        guard let album = response.album else { throw SubsonicError.decoding }
+        return album
+    }
+
+    // MARK: - Copertine
+
+    func coverArtURL(id: String, size: Int) -> URL? {
+        url(for: "getCoverArt", query: [
+            URLQueryItem(name: "id", value: id),
+            URLQueryItem(name: "size", value: String(size))
+        ])
+    }
 }
