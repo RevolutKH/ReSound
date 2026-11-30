@@ -50,7 +50,7 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             CURRENT_PROJECT_VERSION=${{ github.run_number }} \
             build 2>&1 | tee xcodebuild.log | grep -E "error:|warning: |BUILD (SUCCEEDED|FAILED)" || true
-          test -d build/Build/Products/Release-iphoneos/ReSound.app
+          test -f build/Build/Products/Release-iphoneos/ReSound.app/ReSound
 
       - name: Crea il file .ipa
         run: |
