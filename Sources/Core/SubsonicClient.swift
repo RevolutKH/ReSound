@@ -1,0 +1,121 @@
+import Foundation
+
+enum SubsonicError: LocalizedError {
+    case invalidURL
+    case server(code: Int, message: String)
+    case badHTTPStatus(Int)
+    case decoding
+    case network(Error)
+
+    var errorDescription: String? {
+        switch self {
+        case .invalidURL:
+            return "Indirizzo del server non valido."
+        case .server(let code, let message):
+            if code == 40 { return "Utente o password errati." }
+            return "Errore del server (\(code)): \(message)"
+        case .badHTTPStatus(let code):
+            return "Il server ha risposto con errore HTTP \(code). Controlla indirizzo e porta."
+        case .decoding:
+            return "Risposta non riconosciuta. L'indirizzo punta davvero a Navidrome?"
+        case .network(let error):
+            if let urlError = error as? URLError {
+                switch urlError.code {
+                case .notConnectedToInternet:
+                    return "Nessuna connessione a internet."
+                case .timedOut:
+                    return "Il server non risponde (tempo scaduto)."
+                case .cannotFindHost, .dnsLookupFailed:
+                    return "Indirizzo non trovato. Controlla di averlo scritto bene."
+                case .cannotConnectToHost:
+                    return "Impossibile collegarsi. Controlla la porta e che Navidrome sia acceso."
+                case .appTransportSecurityRequiresSecureConnection:
+                    return "iOS ha bloccato la connessione HTTP (ATS)."
+                default:
+                    break
+                }
+            }
+            return error.localizedDescription
+        }
+    }
+}
+
+/// Parla con Navidrome usando l'API Subsonic.
+final class SubsonicClient {
+    static let apiVersion = "1.16.1"
+    static let clientName = "ReSound"
+
+    let credentials: ServerCredentials
+    private let session: URLSession
+    private let decoder = JSONDecoder()
+
+    init(credentials: ServerCredentials) {
+        self.credentials = credentials
+        let config = URLSessionConfiguration.default
+        config.timeoutIntervalForRequest = 20
+        config.waitsForConnectivity = false
+        self.session = URLSession(configuration: config)
+    }
+
+    /// Costruisce l'indirizzo completo di una chiamata, con l'autenticazione.
+    func url(for endpoint: String, query: [URLQueryItem] = []) -> URL? {
+        let salt = SubsonicAuth.makeSalt()
+        let token = SubsonicAuth.token(password: credentials.password, salt: salt)
+
+        let base = credentials.url
+            .appendingPathComponent("rest")
+            .appendingPathComponent(endpoint)
+
+        var components = URLComponents(url: base, resolvingAgainstBaseURL: false)
+        components?.queryItems = [
+            URLQueryItem(name: "u", value: credentials.username),
+            URLQueryItem(name: "t", value: token),
+            URLQueryItem(name: "s", value: salt),
+            URLQueryItem(name: "v", value: Self.apiVersion),
+            URLQueryItem(name: "c", value: Self.clientName),
+            URLQueryItem(name: "f", value: "json")
+        ] + query
+        return components?.url
+    }
+
+    /// Esegue una chiamata e decodifica la risposta.
+    func request<T: SubsonicBody>(_ endpoint: String,
+                                  query: [URLQueryItem] = [],
+                                  as type: T.Type) async throws -> T {
+        guard let url = url(for: endpoint, query: query) else {
+            throw SubsonicError.invalidURL
+        }
+
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(from: url)
+        } catch {
+            throw SubsonicError.network(error)
+        }
+
+        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            throw SubsonicError.badHTTPStatus(http.statusCode)
+        }
+
+        let envelope: SubsonicEnvelope<T>
+        do {
+            envelope = try decoder.decode(SubsonicEnvelope<T>.self, from: data)
+        } catch {
+            throw SubsonicError.decoding
+        }
+
+        if let apiError = envelope.response.error {
+            throw SubsonicError.server(code: apiError.code, message: apiError.message ?? "")
+        }
+        guard envelope.response.status == "ok" else {
+            throw SubsonicError.server(code: 0, message: "stato \(envelope.response.status)")
+        }
+        return envelope.response
+    }
+
+    /// Verifica che server e credenziali funzionino.
+    func ping() async throws -> ServerInfo {
+        try await request("ping", as: ServerInfo.self)
+    }
+}
