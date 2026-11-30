@@ -13,6 +13,8 @@ struct SettingsView: View {
     @AppStorage(AppSettings.Keys.cellularQuality) private var cellularQuality = StreamQuality.original.rawValue
 
     @State private var bufferSize: Int64 = 0
+    @State private var offsetMs = 0
+    @State private var outputName = ""
     @State private var confirmLogout = false
 
     var body: some View {
@@ -49,6 +51,31 @@ struct SettingsView: View {
                     }
                     qualityRow("Qualità in Wi-Fi", selection: $wifiQuality)
                     qualityRow("Qualità su rete mobile", selection: $cellularQuality)
+                }
+
+                section("SINCRONIA BATTITO") {
+                    infoRow("Uscita audio", outputName.uppercased())
+                    HStack(spacing: 12) {
+                        BeatLamp()
+                        Spacer()
+                        HardKey(size: 44, accessibilityLabel: "Luci prima", action: { changeOffset(-20) }) {
+                            Text("−").font(.doto(20, black: true))
+                        }
+                        Text(offsetMs == 0 ? "0 MS" : String(format: "%+d MS", offsetMs))
+                            .font(.doto(18, black: true))
+                            .foregroundStyle(Theme.accent)
+                            .frame(minWidth: 84)
+                        HardKey(size: 44, accessibilityLabel: "Luci dopo", action: { changeOffset(20) }) {
+                            Text("+").font(.doto(20, black: true))
+                        }
+                    }
+                    Text("Con un brano in play guarda la luce: se si accende dopo il colpo premi +, se si accende prima premi −. Ogni uscita (altoparlante, cuffie, auto) ricorda la sua regolazione.")
+                        .font(.doto(12))
+                        .foregroundStyle(Theme.textTertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if offsetMs != 0 {
+                        wideKey("AZZERA", led: Theme.accent) { changeOffset(-offsetMs) }
+                    }
                 }
 
                 section("BUFFER") {
@@ -105,6 +132,10 @@ struct SettingsView: View {
         .foregroundStyle(Theme.ink)
         .background(Theme.background.ignoresSafeArea())
         .task { bufferSize = await TrackCache.shared.totalSize() }
+        .onAppear {
+            offsetMs = player.beatOffsetMilliseconds
+            outputName = player.audioOutputName
+        }
         .confirmationDialog("Vuoi uscire dall'account?", isPresented: $confirmLogout, titleVisibility: .visible) {
             Button("Esci", role: .destructive) {
                 dismiss()
@@ -209,6 +240,11 @@ struct SettingsView: View {
         .frame(maxWidth: .infinity)
     }
 
+    private func changeOffset(_ delta: Int) {
+        offsetMs = min(max(offsetMs + delta, -600), 600)
+        player.setBeatOffset(milliseconds: offsetMs)
+    }
+
     private var serverName: String {
         guard let info = session.serverInfo else { return "non raggiungibile" }
         let name = (info.type ?? "subsonic").capitalized
@@ -220,5 +256,22 @@ struct SettingsView: View {
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
         let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
         return "\(version) (\(build))"
+    }
+}
+
+/// Luce grande che lampeggia sul battito: serve per regolare la sincronia a occhio.
+struct BeatLamp: View {
+    @Environment(PlayerController.self) private var player
+
+    var body: some View {
+        TimelineView(.animation(paused: !player.isPlaying)) { _ in
+            let beat = player.isPlaying ? player.currentPulse() : 0
+            Circle()
+                .fill(player.palette.accent)
+                .frame(width: 34, height: 34)
+                .opacity(0.2 + 0.8 * beat)
+                .shadow(color: player.palette.accent, radius: 4 + 14 * beat)
+        }
+        .accessibilityHidden(true)
     }
 }

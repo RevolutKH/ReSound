@@ -87,6 +87,8 @@ final class PlayerController {
     @ObservationIgnored private var isSeeking = false
     @ObservationIgnored private var resumeAfterInterruption = false
     @ObservationIgnored private var paletteIsEnergetic = false
+    /// Ritardo da compensare tra suono e luci, per l'uscita audio attuale (in secondi).
+    @ObservationIgnored private var beatOffset: Double = 0
 
     init() {
         if let saved = UserDefaults.standard.object(forKey: Keys.crossfade) as? Double {
@@ -98,6 +100,30 @@ final class PlayerController {
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, policy: .longFormAudio)
         addObservers()
         configureRemoteCommands()
+        refreshBeatOffset()
+    }
+
+    // MARK: - Sincronia del battito (per ogni uscita audio)
+
+    /// Nome dell'uscita audio attuale (altoparlante, AirPods, autoradio…).
+    var audioOutputName: String {
+        AVAudioSession.sharedInstance().currentRoute.outputs.first?.portName ?? "iPhone"
+    }
+
+    private func offsetKey(for output: String) -> String { "settings.beatOffset." + output }
+
+    /// Correzione in millisecondi salvata per l'uscita audio attuale.
+    var beatOffsetMilliseconds: Int {
+        UserDefaults.standard.integer(forKey: offsetKey(for: audioOutputName))
+    }
+
+    func setBeatOffset(milliseconds: Int) {
+        UserDefaults.standard.set(milliseconds, forKey: offsetKey(for: audioOutputName))
+        refreshBeatOffset()
+    }
+
+    private func refreshBeatOffset() {
+        beatOffset = Double(beatOffsetMilliseconds) / 1000
     }
 
     // MARK: - Comandi principali
@@ -512,7 +538,7 @@ final class PlayerController {
     func currentPulse(now: Double = Date().timeIntervalSinceReferenceDate) -> Double {
         guard isPlaying, AppSettings.animationsEnabled else { return 0 }
         if let analysis = trackAnalysis, analysis.songId == currentSong?.id {
-            return analysis.pulse(at: playbackTime())
+            return analysis.pulse(at: playbackTime() + beatOffset)
         }
         return 0.35 + 0.35 * sin(now * 2 * .pi * 0.22)
     }
@@ -569,6 +595,8 @@ final class PlayerController {
                                          object: nil, queue: .main) { @Sendable [weak self] note in
             let reasonValue = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
             MainActor.assumeIsolated {
+                // Cambia l'uscita audio: si usa la correzione salvata per quella.
+                self?.refreshBeatOffset()
                 // Cuffie scollegate: metti in pausa (come Apple Music)
                 if let reasonValue,
                    AVAudioSession.RouteChangeReason(rawValue: reasonValue) == .oldDeviceUnavailable {
