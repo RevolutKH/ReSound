@@ -13,6 +13,7 @@ struct PodcastsView: View {
                     if store.podcasts.isEmpty {
                         emptyState
                     } else {
+                        if !store.inProgress.isEmpty { inProgressSection }
                         subscriptions
                         latestSection
                     }
@@ -89,16 +90,39 @@ struct PodcastsView: View {
         }
     }
 
-    private var latestSection: some View {
+    private var inProgressSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            sectionTitle("ULTIMI EPISODI")
+            sectionTitle("IN CORSO")
             VStack(spacing: 0) {
-                ForEach(store.latest) { episode in
+                ForEach(store.inProgress.prefix(5)) { episode in
                     EpisodeRow(episode: episode, podcast: store.podcast(for: episode), showArtwork: true)
                 }
             }
             .padding(.vertical, 4)
             .recessed(cornerRadius: 18)
+        }
+    }
+
+    private var latestSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            sectionTitle("NUOVI EPISODI")
+            let list = store.latest
+            if list.isEmpty {
+                Text("Hai ascoltato tutto. Le nuove puntate compariranno qui.")
+                    .font(.doto(12))
+                    .foregroundStyle(Theme.textTertiary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(16)
+                    .recessed(cornerRadius: 18)
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(list) { episode in
+                        EpisodeRow(episode: episode, podcast: store.podcast(for: episode), showArtwork: true)
+                    }
+                }
+                .padding(.vertical, 4)
+                .recessed(cornerRadius: 18)
+            }
         }
     }
 
@@ -116,6 +140,10 @@ struct PodcastDetailView: View {
     @Environment(PodcastStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var confirmRemove = false
+    @State private var confirmAllListened = false
+    @AppStorage("podcasts.showListened") private var showListened = false
+
+    private var progress: PodcastProgress { PodcastProgress.shared }
 
     var body: some View {
         ScrollView {
@@ -147,17 +175,48 @@ struct PodcastDetailView: View {
                         .lineLimit(4)
                 }
 
-                let list = store.episodes(of: podcast)
-                Text("\(list.count) EPISODI")
-                    .font(.doto(13, black: true))
-                    .foregroundStyle(Theme.textSecondary)
-                LazyVStack(spacing: 0) {
-                    ForEach(list) { episode in
-                        EpisodeRow(episode: episode, podcast: podcast, showArtwork: false)
+                SkipPanel(feed: podcast.feedURL)
+
+                let all = store.episodes(of: podcast)
+                let listenedCount = all.filter { progress.isListened($0.songId) }.count
+                let list = showListened ? all : all.filter { !progress.isListened($0.songId) }
+                HStack {
+                    Text("\(all.count - listenedCount) DA ASCOLTARE")
+                        .font(.doto(13, black: true))
+                        .foregroundStyle(Theme.textSecondary)
+                    Spacer()
+                    // Mostra / nascondi gli episodi già ascoltati.
+                    Button {
+                        showListened.toggle()
+                    } label: {
+                        HStack(spacing: 6) {
+                            LED(on: showListened, color: Theme.ledGreen, size: 6)
+                            Text("ASCOLTATI \(listenedCount)")
+                                .font(.doto(10, black: true))
+                        }
+                        .padding(.horizontal, 12)
                     }
+                    .buttonStyle(HardKeyStyle(kind: .dark, haptic: .click, cornerRadius: 12, latched: showListened))
+                    .frame(height: 36)
+                    .fixedSize(horizontal: true, vertical: false)
                 }
-                .padding(.vertical, 4)
-                .recessed(cornerRadius: 18)
+                if list.isEmpty {
+                    Text("Tutto ascoltato. Tocca ASCOLTATI per rivederli.")
+                        .font(.doto(12))
+                        .foregroundStyle(Theme.textTertiary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(16)
+                        .recessed(cornerRadius: 18)
+                } else {
+                    LazyVStack(spacing: 0) {
+                        ForEach(list) { episode in
+                            EpisodeRow(episode: episode, podcast: podcast, showArtwork: false,
+                                       markOlder: { markOlder(than: episode, in: all) })
+                        }
+                    }
+                    .padding(.vertical, 4)
+                    .recessed(cornerRadius: 18)
+                }
             }
             .padding(20)
         }
@@ -169,6 +228,15 @@ struct PodcastDetailView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
+                    Button { confirmAllListened = true } label: {
+                        Label("Segna tutti come ascoltati", systemImage: "checkmark.circle")
+                    }
+                    Button {
+                        progress.setListened(store.episodes(of: podcast).map(\.songId), false)
+                    } label: {
+                        Label("Segna tutti come da ascoltare", systemImage: "circle")
+                    }
+                    Divider()
                     Button(role: .destructive) { confirmRemove = true } label: {
                         Label("Smetti di seguire", systemImage: "minus.circle")
                     }
@@ -177,11 +245,68 @@ struct PodcastDetailView: View {
                 }
             }
         }
+        .confirmationDialog("Segnare come ascoltati tutti gli episodi?", isPresented: $confirmAllListened,
+                            titleVisibility: .visible) {
+            Button("Segna tutti") {
+                progress.setListened(store.episodes(of: podcast).map(\.songId), true)
+            }
+        }
         .confirmationDialog("Smettere di seguire \(podcast.title)?", isPresented: $confirmRemove,
                             titleVisibility: .visible) {
             Button("Smetti di seguire", role: .destructive) {
                 store.unsubscribe(podcast)
                 dismiss()
+            }
+        }
+    }
+}
+
+    /// Segna come ascoltati questo episodio e tutti quelli usciti prima.
+    private func markOlder(than episode: PodcastEpisode, in all: [PodcastEpisode]) {
+        guard let index = all.firstIndex(of: episode) else { return }
+        progress.setListened(all[index...].map(\.songId), true)
+        Haptics.play(.medium)
+    }
+}
+
+// MARK: - Salta inizio e fine
+
+/// Per ogni podcast: quanti secondi saltare all'inizio (sigle, pubblicità iniziali)
+/// e alla fine (titoli di coda). Passi da 5 secondi.
+struct SkipPanel: View {
+    let feed: URL
+    private var progress: PodcastProgress { PodcastProgress.shared }
+
+    var body: some View {
+        VStack(spacing: 10) {
+            row(title: "SALTA INIZIO", value: progress.skipStart(for: feed)) { progress.setSkip(start: $0, for: feed) }
+            Rectangle().fill(Color.white.opacity(0.06)).frame(height: 1)
+            row(title: "SALTA FINALE", value: progress.skipEnd(for: feed)) { progress.setSkip(end: $0, for: feed) }
+        }
+        .padding(14)
+        .recessed(cornerRadius: 18)
+    }
+
+    private func row(title: String, value: Int, set: @escaping (Int) -> Void) -> some View {
+        HStack(spacing: 12) {
+            LED(on: value > 0, color: Theme.accent, size: 6)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.doto(11, black: true))
+                    .foregroundStyle(Theme.textSecondary)
+                Text(value > 0 ? Format.time(value) : "SPENTO")
+                    .font(.doto(18, black: true))
+                    .foregroundStyle(value > 0 ? Theme.accent : Theme.textTertiary)
+            }
+            Spacer()
+            HardKey(haptic: .tick, size: 40, accessibilityLabel: "\(title) meno 5 secondi",
+                    action: { set(value - 5) }) {
+                Text("−5").font(.doto(13, black: true))
+            }
+            .disabled(value == 0)
+            HardKey(haptic: .tick, size: 40, accessibilityLabel: "\(title) più 5 secondi",
+                    action: { set(value + 5) }) {
+                Text("+5").font(.doto(13, black: true))
             }
         }
     }
@@ -195,6 +320,8 @@ struct EpisodeRow: View {
     let episode: PodcastEpisode
     let podcast: Podcast?
     var showArtwork: Bool
+    /// Facoltativo: segna come ascoltati questo e tutti i precedenti.
+    var markOlder: (() -> Void)? = nil
 
     @Environment(PlayerController.self) private var player
 
@@ -229,6 +356,10 @@ struct EpisodeRow: View {
                             .font(.doto(10, black: true))
                             .foregroundStyle(Theme.textTertiary)
                             .lineLimit(1)
+                        if !isListened, let fraction = progress.fraction(episode.songId, fallbackDuration: episode.duration) {
+                            EpisodeProgressBar(fraction: fraction, color: Theme.accent)
+                                .padding(.top, 2)
+                        }
                     }
                     Spacer(minLength: 2)
                 }
@@ -253,6 +384,13 @@ struct EpisodeRow: View {
             } label: {
                 Label(isListened ? "Segna come da ascoltare" : "Segna come ascoltato",
                       systemImage: isListened ? "circle" : "checkmark.circle")
+            }
+            if let markOlder {
+                Button {
+                    markOlder()
+                } label: {
+                    Label("Segna come ascoltati questo e i precedenti", systemImage: "checkmark.circle.badge.questionmark")
+                }
             }
         }
     }
@@ -281,6 +419,25 @@ struct EpisodeRow: View {
         formatter.dateFormat = "d MMM yy"
         return formatter
     }()
+}
+
+/// Barretta a segmenti: quanto hai già ascoltato dell'episodio.
+struct EpisodeProgressBar: View {
+    let fraction: Double
+    let color: Color
+    private let count = 20
+
+    var body: some View {
+        let lit = Int((fraction * Double(count)).rounded(.up))
+        HStack(spacing: 2) {
+            ForEach(0..<count, id: \.self) { i in
+                RoundedRectangle(cornerRadius: 1)
+                    .fill(i < lit ? color : Theme.ledOff)
+                    .frame(width: 5, height: 3)
+            }
+        }
+        .accessibilityLabel("Ascoltato al \(Int(fraction * 100)) per cento")
+    }
 }
 
 // MARK: - Immagine quadrata da indirizzo web

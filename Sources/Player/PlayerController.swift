@@ -108,6 +108,8 @@ final class PlayerController {
     @ObservationIgnored private var lastPodcastSave: Double = 0
     /// Attende che l'episodio sia caricato per riportarlo al punto salvato.
     @ObservationIgnored private var resumeObservation: NSKeyValueObservation?
+    /// Il salto dei titoli di coda è già avvenuto per questo episodio.
+    @ObservationIgnored private var outroSkipped = false
 
     init() {
         if let saved = UserDefaults.standard.object(forKey: Keys.crossfade) as? Double {
@@ -484,9 +486,13 @@ final class PlayerController {
         active.replaceCurrentItem(with: item)
         resumeObservation = nil
         isSeeking = false
-        if song.isPodcast, !PodcastProgress.shared.isListened(song.id) {
-            let resumeAt = PodcastProgress.shared.position(song.id)
-            if resumeAt > 15 {
+        if song.isPodcast {
+            // Riprende dal punto salvato; se non c'è, salta l'inizio impostato per quel podcast.
+            let progress = PodcastProgress.shared
+            let saved = progress.isListened(song.id) ? 0 : progress.position(song.id)
+            let intro = Double(progress.skipStart(for: song.podcastFeed))
+            let resumeAt = saved > 15 ? saved : intro
+            if resumeAt > 1 {
                 // Il salto funziona solo quando l'episodio è pronto: si aspetta quel momento.
                 isSeeking = true
                 currentTime = resumeAt
@@ -522,6 +528,7 @@ final class PlayerController {
         trackAnalysis = nil
         analysisStatus = song.isPodcast ? "" : "SCARICO"
         lastPodcastSave = 0
+        outroSkipped = false
         updateSkipCommands(podcast: song.isPodcast)
         updateNowPlaying()
         loadArtwork(for: song)
@@ -723,6 +730,17 @@ final class PlayerController {
     private func handleTick(_ seconds: Double) {
         guard !isSeeking, seconds.isFinite else { return }
         currentTime = seconds
+
+        // Titoli di coda: arrivati ai secondi finali impostati, l'episodio è finito e si passa oltre.
+        if let song = currentSong, song.isPodcast, !outroSkipped, duration > 0, seconds > 5 {
+            let outro = Double(PodcastProgress.shared.skipEnd(for: song.podcastFeed))
+            if outro > 0, seconds >= duration - outro {
+                outroSkipped = true
+                PodcastProgress.shared.setListened(song.id, true)
+                advance(userInitiated: false)
+                return
+            }
+        }
 
         if let song = currentSong, song.isPodcast, abs(seconds - lastPodcastSave) >= 5 {
             lastPodcastSave = seconds

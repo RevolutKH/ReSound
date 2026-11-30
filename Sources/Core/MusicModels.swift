@@ -66,6 +66,8 @@ struct Song: Decodable, Identifiable, Hashable {
     /// Solo per gli episodi dei podcast: indirizzo dell'audio e della copertina.
     var podcastAudioURL: URL? = nil
     var artworkURL: URL? = nil
+    /// Feed del podcast a cui appartiene l'episodio (per le impostazioni "salta inizio/fine").
+    var podcastFeed: URL? = nil
 
     /// È un episodio di podcast (non un brano di Navidrome)?
     var isPodcast: Bool { podcastAudioURL != nil }
@@ -121,6 +123,7 @@ struct Song: Decodable, Identifiable, Hashable {
         playCount = nil
         genre = nil
         podcastAudioURL = episode.audioURL
+        podcastFeed = episode.feedURL
         artworkURL = episode.artworkURL ?? podcast?.artworkURL
     }
 

@@ -263,10 +263,20 @@ final class PodcastStore {
 
     /// Gli episodi più recenti di tutti i podcast seguiti.
     var latest: [PodcastEpisode] {
-        episodes.values.flatMap { $0.prefix(10) }
+        let progress = PodcastProgress.shared
+        return episodes.values.flatMap { $0.prefix(15) }
+            .filter { !progress.isListened($0.songId) && !progress.isInProgress($0.songId) }
             .sorted { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) }
             .prefix(30)
             .map { $0 }
+    }
+
+    /// Episodi iniziati e non finiti, dal più recente ascolto.
+    var inProgress: [PodcastEpisode] {
+        let progress = PodcastProgress.shared
+        return episodes.values.flatMap { $0 }
+            .filter { progress.isInProgress($0.songId) }
+            .sorted { (progress.lastPlayed[$0.songId] ?? 0) > (progress.lastPlayed[$1.songId] ?? 0) }
     }
 
     func isSubscribed(_ feedURL: URL) -> Bool {
@@ -339,34 +349,73 @@ final class PodcastStore {
     }
 }
 
-// MARK: - Ascoltati e punto in cui eri rimasto
+// MARK: - Ascoltati, punto in cui eri rimasto, salti
 
 @MainActor
 @Observable
 final class PodcastProgress {
     static let shared = PodcastProgress()
 
-    private static let listenedKey = "podcasts.listened"
-    private static let positionsKey = "podcasts.positions"
+    private enum Keys {
+        static let listened = "podcasts.listened"
+        static let positions = "podcasts.positions"
+        static let durations = "podcasts.durations"
+        static let lastPlayed = "podcasts.lastPlayed"
+        static let skipStart = "podcasts.skipStart"
+        static let skipEnd = "podcasts.skipEnd"
+    }
 
     private(set) var listened: Set<String>
     private(set) var positions: [String: Double]
+    private(set) var durations: [String: Double]
+    /// Quando hai ascoltato l'ultima volta ogni episodio iniziato (per l'ordine di "IN CORSO").
+    private(set) var lastPlayed: [String: Double]
+    /// Secondi da saltare all'inizio e alla fine, per ogni podcast (chiave: indirizzo del feed).
+    private(set) var skipStart: [String: Int]
+    private(set) var skipEnd: [String: Int]
 
     private init() {
-        listened = Set(UserDefaults.standard.stringArray(forKey: Self.listenedKey) ?? [])
-        positions = UserDefaults.standard.dictionary(forKey: Self.positionsKey) as? [String: Double] ?? [:]
+        let defaults = UserDefaults.standard
+        listened = Set(defaults.stringArray(forKey: Keys.listened) ?? [])
+        positions = defaults.dictionary(forKey: Keys.positions) as? [String: Double] ?? [:]
+        durations = defaults.dictionary(forKey: Keys.durations) as? [String: Double] ?? [:]
+        lastPlayed = defaults.dictionary(forKey: Keys.lastPlayed) as? [String: Double] ?? [:]
+        skipStart = defaults.dictionary(forKey: Keys.skipStart) as? [String: Int] ?? [:]
+        skipEnd = defaults.dictionary(forKey: Keys.skipEnd) as? [String: Int] ?? [:]
     }
 
     func isListened(_ songId: String) -> Bool { listened.contains(songId) }
 
     func position(_ songId: String) -> Double { positions[songId] ?? 0 }
 
+    /// Episodio iniziato e non finito?
+    func isInProgress(_ songId: String) -> Bool {
+        !listened.contains(songId) && position(songId) > 15
+    }
+
+    /// Quanto ne hai ascoltato (0…1), se si sa.
+    func fraction(_ songId: String, fallbackDuration: Int?) -> Double? {
+        let position = position(songId)
+        guard position > 15 else { return nil }
+        let total = durations[songId] ?? Double(fallbackDuration ?? 0)
+        guard total > 0 else { return nil }
+        return min(position / total, 1)
+    }
+
     func setListened(_ songId: String, _ value: Bool) {
-        if value {
-            listened.insert(songId)
-            positions[songId] = nil
-        } else {
-            listened.remove(songId)
+        setListened([songId], value)
+    }
+
+    /// Segna (o toglie) "ascoltato" su più episodi in un colpo solo.
+    func setListened(_ songIds: [String], _ value: Bool) {
+        for id in songIds {
+            if value {
+                listened.insert(id)
+                positions[id] = nil
+                lastPlayed[id] = nil
+            } else {
+                listened.remove(id)
+            }
         }
         save()
     }
@@ -380,11 +429,27 @@ final class PodcastProgress {
         }
         guard time > 15 else { return }
         positions[songId] = time
+        durations[songId] = duration
+        lastPlayed[songId] = Date().timeIntervalSince1970
         save()
     }
 
+    func skipStart(for feed: URL?) -> Int { feed.map { skipStart[$0.absoluteString] ?? 0 } ?? 0 }
+    func skipEnd(for feed: URL?) -> Int { feed.map { skipEnd[$0.absoluteString] ?? 0 } ?? 0 }
+
+    func setSkip(start: Int? = nil, end: Int? = nil, for feed: URL) {
+        if let start { skipStart[feed.absoluteString] = max(0, min(start, 600)) }
+        if let end { skipEnd[feed.absoluteString] = max(0, min(end, 600)) }
+        let defaults = UserDefaults.standard
+        defaults.set(skipStart, forKey: Keys.skipStart)
+        defaults.set(skipEnd, forKey: Keys.skipEnd)
+    }
+
     private func save() {
-        UserDefaults.standard.set(Array(listened), forKey: Self.listenedKey)
-        UserDefaults.standard.set(positions, forKey: Self.positionsKey)
+        let defaults = UserDefaults.standard
+        defaults.set(Array(listened), forKey: Keys.listened)
+        defaults.set(positions, forKey: Keys.positions)
+        defaults.set(durations, forKey: Keys.durations)
+        defaults.set(lastPlayed, forKey: Keys.lastPlayed)
     }
 }

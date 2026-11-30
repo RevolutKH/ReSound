@@ -78,3 +78,8 @@ Concentriamoci. · Caffè e cassa dritta? · Vai di {artista} · Oggi {genere}? 
 - LED: arancione = in coda (vince sul verde), verde = ascoltato, spento = nuovo. Tieni premuto per segnarlo ascoltato / da ascoltare.
 - Riprende da dove eri rimasto; quasi alla fine diventa «ascoltato».
 - Mini-player: +30 s al posto di «successivo». Schermata di blocco: −15 / +30. Niente crossfade con i podcast.
+- Scheda: IN CORSO (episodi lasciati a metà, ultimi ascoltati in alto) · SEGUITI · NUOVI EPISODI (senza ascoltati e in corso).
+- Barretta a segmenti arancione sotto gli episodi iniziati.
+- Pagina podcast: gli ascoltati sono nascosti (tasto ASCOLTATI con LED per mostrarli); menu: segna tutti ascoltati / da ascoltare; tieni premuto: «questo e i precedenti».
+- SALTA INIZIO / SALTA FINALE per ogni podcast (passi da 5 s, max 10 min). Il salto finale segna l'episodio come ascoltato e passa al successivo.
+- Le pubblicità in mezzo all'episodio non si possono riconoscere in modo affidabile (non c'è un archivio aperto come SponsorBlock per i podcast).
