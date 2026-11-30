@@ -8,6 +8,7 @@ struct ReSoundApp: App {
         WindowGroup {
             RootView()
                 .environment(session)
+                .environment(session.player)
                 .preferredColorScheme(.dark)
                 .tint(Theme.accent)
                 .task {

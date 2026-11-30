@@ -118,3 +118,137 @@ enum Format {
         return h > 0 ? "\(h) h \(m) min" : "\(max(m, 1)) min"
     }
 }
+
+// MARK: - Artisti
+
+struct Artist: Decodable, Identifiable, Hashable {
+    let id: String
+    let name: String
+    let albumCount: Int?
+    let coverArt: String?
+    let starred: String?
+    let album: [Album]?
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, albumCount, coverArt, starred, album
+    }
+
+    init(id: String, name: String) {
+        self.id = id
+        self.name = name
+        albumCount = nil
+        coverArt = nil
+        starred = nil
+        album = nil
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? "Artista sconosciuto"
+        albumCount = try c.decodeIfPresent(Int.self, forKey: .albumCount)
+        coverArt = try c.decodeIfPresent(String.self, forKey: .coverArt)
+        starred = try c.decodeIfPresent(String.self, forKey: .starred)
+        album = try c.decodeIfPresent([Album].self, forKey: .album)
+    }
+
+    static func == (lhs: Artist, rhs: Artist) -> Bool { lhs.id == rhs.id }
+    func hash(into hasher: inout Hasher) { hasher.combine(id) }
+}
+
+struct ArtistIndex: Decodable {
+    let name: String
+    let artist: [Artist]?
+}
+
+struct ArtistsResponse: SubsonicBody {
+    struct Container: Decodable { let index: [ArtistIndex]? }
+    let status: String
+    let error: SubsonicAPIError?
+    let artists: Container?
+}
+
+struct ArtistResponse: SubsonicBody {
+    let status: String
+    let error: SubsonicAPIError?
+    let artist: Artist?
+}
+
+// MARK: - Playlist
+
+struct Playlist: Decodable, Identifiable, Hashable {
+    let id: String
+    let name: String
+    let comment: String?
+    let owner: String?
+    let songCount: Int?
+    let duration: Int?
+    let coverArt: String?
+    let entry: [Song]?
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, comment, owner, songCount, duration, coverArt, entry
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? "Playlist"
+        comment = try c.decodeIfPresent(String.self, forKey: .comment)
+        owner = try c.decodeIfPresent(String.self, forKey: .owner)
+        songCount = try c.decodeIfPresent(Int.self, forKey: .songCount)
+        duration = try c.decodeIfPresent(Int.self, forKey: .duration)
+        coverArt = try c.decodeIfPresent(String.self, forKey: .coverArt)
+        entry = try c.decodeIfPresent([Song].self, forKey: .entry)
+    }
+
+    static func == (lhs: Playlist, rhs: Playlist) -> Bool { lhs.id == rhs.id }
+    func hash(into hasher: inout Hasher) { hasher.combine(id) }
+}
+
+struct PlaylistsResponse: SubsonicBody {
+    struct Container: Decodable { let playlist: [Playlist]? }
+    let status: String
+    let error: SubsonicAPIError?
+    let playlists: Container?
+}
+
+struct PlaylistResponse: SubsonicBody {
+    let status: String
+    let error: SubsonicAPIError?
+    let playlist: Playlist?
+}
+
+// MARK: - Ricerca, preferiti, casuali
+
+struct SearchResult: Decodable {
+    let artist: [Artist]?
+    let album: [Album]?
+    let song: [Song]?
+
+    static let empty = SearchResult(artist: nil, album: nil, song: nil)
+}
+
+struct Search3Response: SubsonicBody {
+    let status: String
+    let error: SubsonicAPIError?
+    let searchResult3: SearchResult?
+}
+
+struct Starred2Response: SubsonicBody {
+    let status: String
+    let error: SubsonicAPIError?
+    let starred2: SearchResult?
+}
+
+struct RandomSongsResponse: SubsonicBody {
+    struct Container: Decodable { let song: [Song]? }
+    let status: String
+    let error: SubsonicAPIError?
+    let randomSongs: Container?
+}
+
+struct EmptyResponse: SubsonicBody {
+    let status: String
+    let error: SubsonicAPIError?
+}

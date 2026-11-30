@@ -141,6 +141,105 @@ final class SubsonicClient {
         return album
     }
 
+    // MARK: - Artisti
+
+    func artists() async throws -> [ArtistIndex] {
+        let response = try await request("getArtists", as: ArtistsResponse.self)
+        return response.artists?.index ?? []
+    }
+
+    func artist(id: String) async throws -> Artist {
+        let response = try await request("getArtist", query: [
+            URLQueryItem(name: "id", value: id)
+        ], as: ArtistResponse.self)
+        guard let artist = response.artist else { throw SubsonicError.decoding }
+        return artist
+    }
+
+    // MARK: - Playlist
+
+    func playlists() async throws -> [Playlist] {
+        let response = try await request("getPlaylists", as: PlaylistsResponse.self)
+        return response.playlists?.playlist ?? []
+    }
+
+    func playlist(id: String) async throws -> Playlist {
+        let response = try await request("getPlaylist", query: [
+            URLQueryItem(name: "id", value: id)
+        ], as: PlaylistResponse.self)
+        guard let playlist = response.playlist else { throw SubsonicError.decoding }
+        return playlist
+    }
+
+    // MARK: - Ricerca, preferiti, casuali
+
+    func search(_ query: String,
+                artistCount: Int = 6,
+                albumCount: Int = 12,
+                songCount: Int = 30,
+                songOffset: Int = 0) async throws -> SearchResult {
+        let response = try await request("search3", query: [
+            URLQueryItem(name: "query", value: query),
+            URLQueryItem(name: "artistCount", value: String(artistCount)),
+            URLQueryItem(name: "albumCount", value: String(albumCount)),
+            URLQueryItem(name: "songCount", value: String(songCount)),
+            URLQueryItem(name: "songOffset", value: String(songOffset))
+        ], as: Search3Response.self)
+        return response.searchResult3 ?? .empty
+    }
+
+    func starred() async throws -> SearchResult {
+        let response = try await request("getStarred2", as: Starred2Response.self)
+        return response.starred2 ?? .empty
+    }
+
+    func randomSongs(size: Int = 100) async throws -> [Song] {
+        let response = try await request("getRandomSongs", query: [
+            URLQueryItem(name: "size", value: String(size))
+        ], as: RandomSongsResponse.self)
+        return response.randomSongs?.song ?? []
+    }
+
+    /// Aggiunge o toglie dai preferiti (brano, album o artista).
+    func setStarred(_ starred: Bool, songId: String? = nil, albumId: String? = nil, artistId: String? = nil) async throws {
+        var query: [URLQueryItem] = []
+        if let songId { query.append(URLQueryItem(name: "id", value: songId)) }
+        if let albumId { query.append(URLQueryItem(name: "albumId", value: albumId)) }
+        if let artistId { query.append(URLQueryItem(name: "artistId", value: artistId)) }
+        _ = try await request(starred ? "star" : "unstar", query: query, as: EmptyResponse.self)
+    }
+
+    // MARK: - Riproduzione
+
+    /// Comunica a Navidrome cosa stai ascoltando.
+    /// submission = false: "in ascolto ora"; true: ascolto completato (conta nelle statistiche).
+    func scrobble(id: String, submission: Bool) async throws {
+        var query = [
+            URLQueryItem(name: "id", value: id),
+            URLQueryItem(name: "submission", value: submission ? "true" : "false")
+        ]
+        if submission {
+            let millis = Int64(Date().timeIntervalSince1970 * 1000)
+            query.append(URLQueryItem(name: "time", value: String(millis)))
+        }
+        _ = try await request("scrobble", query: query, as: EmptyResponse.self)
+    }
+
+    /// Indirizzo per lo streaming. I formati che iPhone non sa leggere
+    /// (opus, ogg, wma...) vengono convertiti in MP3 320 da Navidrome.
+    func streamURL(for song: Song) -> URL? {
+        var query = [URLQueryItem(name: "id", value: song.id)]
+        let unsupported: Set<String> = ["opus", "ogg", "oga", "wma", "ape", "wv", "mpc", "dsf", "dff", "webm"]
+        if let suffix = song.suffix?.lowercased(), unsupported.contains(suffix) {
+            query += [
+                URLQueryItem(name: "format", value: "mp3"),
+                URLQueryItem(name: "maxBitRate", value: "320"),
+                URLQueryItem(name: "estimateContentLength", value: "true")
+            ]
+        }
+        return url(for: "stream", query: query)
+    }
+
     // MARK: - Copertine
 
     func coverArtURL(id: String, size: Int) -> URL? {

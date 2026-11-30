@@ -1,39 +1,49 @@
 import SwiftUI
 
-/// Struttura principale con le schede in basso.
+/// Struttura principale: schede in basso, mini-player sopra le schede,
+/// player a schermo intero che si apre dal mini-player.
 struct MainTabView: View {
+    @Environment(PlayerController.self) private var player
+
     var body: some View {
+        @Bindable var player = player
+
         TabView {
             HomeView()
+                .withMiniPlayer()
                 .tabItem { Label("Home", systemImage: "house.fill") }
 
-            ComingSoonView(title: "Libreria", icon: "square.stack.fill")
+            LibraryView()
+                .withMiniPlayer()
                 .tabItem { Label("Libreria", systemImage: "square.stack.fill") }
 
-            ComingSoonView(title: "Cerca", icon: "magnifyingglass")
+            SearchView()
+                .withMiniPlayer()
                 .tabItem { Label("Cerca", systemImage: "magnifyingglass") }
+        }
+        .sheet(isPresented: $player.showFullPlayer) {
+            NowPlayingView()
+                .presentationDragIndicator(.hidden)
+                .presentationCornerRadius(32)
         }
     }
 }
 
-/// Segnaposto per le schede non ancora pronte.
-struct ComingSoonView: View {
-    let title: String
-    let icon: String
+private struct MiniPlayerInset: ViewModifier {
+    @Environment(PlayerController.self) private var player
 
-    var body: some View {
-        NavigationStack {
-            VStack(spacing: 14) {
-                Image(systemName: icon)
-                    .font(.system(size: 44))
-                    .foregroundStyle(Theme.textTertiary)
-                Text("In arrivo")
-                    .font(.headline)
-                    .foregroundStyle(Theme.textSecondary)
+    func body(content: Content) -> some View {
+        content
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                MiniPlayerBar()
+                    .animation(.spring(response: 0.4, dampingFraction: 0.85),
+                               value: player.currentSong == nil)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Theme.background.ignoresSafeArea())
-            .navigationTitle(title)
-        }
+    }
+}
+
+extension View {
+    func withMiniPlayer() -> some View {
+        modifier(MiniPlayerInset())
     }
 }

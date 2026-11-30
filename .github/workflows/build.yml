@@ -59,6 +59,13 @@ jobs:
           zip -qry ReSound.ipa Payload
           ls -lh ReSound.ipa
 
+      - name: Mostra gli errori di compilazione
+        if: failure()
+        run: |
+          grep -E ": error: " xcodebuild.log | sort -u | head -40 | while IFS= read -r line; do
+            echo "::error title=Errore Swift::${line//$'\n'/ }"
+          done || true
+
       - name: Salva il log in caso di errore
         if: failure()
         uses: actions/upload-artifact@v4

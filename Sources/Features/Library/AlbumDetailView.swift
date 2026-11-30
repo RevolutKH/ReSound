@@ -2,6 +2,7 @@ import SwiftUI
 
 struct AlbumDetailView: View {
     @Environment(AppSession.self) private var session
+    @Environment(PlayerController.self) private var player
 
     let album: Album
 
@@ -55,9 +56,17 @@ struct AlbumDetailView: View {
                     .multilineTextAlignment(.center)
 
                 if let artist = shown.artist {
-                    Text(artist)
-                        .font(.title3)
-                        .foregroundStyle(Theme.accent)
+                    if let artistId = shown.artistId {
+                        NavigationLink(value: Artist(id: artistId, name: artist)) {
+                            Text(artist)
+                                .font(.title3)
+                                .foregroundStyle(Theme.accent)
+                        }
+                    } else {
+                        Text(artist)
+                            .font(.title3)
+                            .foregroundStyle(Theme.accent)
+                    }
                 }
 
                 Text(subtitle)
@@ -77,15 +86,33 @@ struct AlbumDetailView: View {
         return parts.joined(separator: " · ")
     }
 
-    /// I pulsanti diventeranno attivi quando aggiungiamo il player.
     private var actionButtons: some View {
-        HStack(spacing: 14) {
-            PillButton(title: "Riproduci", icon: "play.fill", filled: true) {}
-            PillButton(title: "Casuale", icon: "shuffle", filled: false) {}
+        let starred = session.isStarred(id: album.id, initial: shown.starred)
+        return HStack(spacing: 14) {
+            PillButton(title: "Riproduci", icon: "play.fill", filled: true) {
+                player.play(songs)
+                player.showFullPlayer = true
+            }
+            PillButton(title: "Casuale", icon: "shuffle", filled: false) {
+                player.play(songs, shuffled: true)
+                player.showFullPlayer = true
+            }
+            Button {
+                session.toggleStar(album: shown)
+            } label: {
+                Image(systemName: starred ? "heart.fill" : "heart")
+                    .font(.title3)
+                    .foregroundStyle(Theme.accent)
+                    .symbolEffect(.bounce, value: starred)
+                    .frame(width: 50, height: 50)
+                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(Color.white.opacity(0.1)))
+            }
+            .buttonStyle(PressableStyle())
         }
         .padding(.horizontal, 20)
-        .disabled(true)
-        .opacity(0.5)
+        .disabled(songs.isEmpty)
+        .opacity(songs.isEmpty ? 0.5 : 1)
     }
 
     private var trackList: some View {
@@ -102,9 +129,15 @@ struct AlbumDetailView: View {
                         .padding(.bottom, 6)
                 }
 
-                TrackRow(song: song,
-                         number: song.track ?? index + 1,
-                         showArtist: song.artist != shown.artist)
+                Button {
+                    player.play(songs, startAt: index)
+                } label: {
+                    TrackRow(song: song,
+                             number: song.track ?? index + 1,
+                             showArtist: song.artist != shown.artist)
+                }
+                .buttonStyle(.plain)
+                .contextMenu { SongMenuItems(song: song) }
 
                 if index < songs.count - 1 {
                     Divider()
@@ -138,21 +171,31 @@ struct AlbumDetailView: View {
 }
 
 struct TrackRow: View {
+    @Environment(PlayerController.self) private var player
+
     let song: Song
     let number: Int
     var showArtist = false
 
+    private var isCurrent: Bool { player.currentSong?.id == song.id }
+
     var body: some View {
         HStack(spacing: 14) {
-            Text("\(number)")
-                .font(.subheadline.monospacedDigit())
-                .foregroundStyle(Theme.textTertiary)
-                .frame(width: 26, alignment: .trailing)
+            Group {
+                if isCurrent {
+                    NowPlayingIndicator()
+                } else {
+                    Text("\(number)")
+                        .font(.subheadline.monospacedDigit())
+                        .foregroundStyle(Theme.textTertiary)
+                }
+            }
+            .frame(width: 26, alignment: .trailing)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(song.title)
                     .font(.body)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(isCurrent ? Theme.accent : .white)
                     .lineLimit(1)
                 if showArtist, let artist = song.artist {
                     Text(artist)

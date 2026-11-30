@@ -18,8 +18,16 @@ final class AppSession {
     }
 
     var state: State = .checking
-    var client: SubsonicClient?
+    var client: SubsonicClient? {
+        didSet { player.client = client }
+    }
     var serverInfo: ServerInfo?
+
+    /// Il lettore musicale (unico per tutta l'app).
+    let player = PlayerController()
+
+    /// Preferiti cambiati in questa sessione (id -> preferito sì/no).
+    var starOverrides: [String: Bool] = [:]
 
     /// Ultimi dati usati, per precompilare il login.
     var lastURL: String { UserDefaults.standard.string(forKey: Keys.url) ?? "" }
@@ -64,10 +72,49 @@ final class AppSession {
     }
 
     func logout() {
+        player.stop()
+        starOverrides = [:]
         KeychainStore.delete(account: Keys.password)
         client = nil
         serverInfo = nil
         state = .loggedOut
+    }
+
+    // MARK: - Preferiti
+
+    func isStarred(id: String, initial: String?) -> Bool {
+        starOverrides[id] ?? (initial != nil)
+    }
+
+    func toggleStar(song: Song) {
+        setStar(!isStarred(id: song.id, initial: song.starred), id: song.id) { client, starred in
+            try await client.setStarred(starred, songId: song.id)
+        }
+    }
+
+    func toggleStar(album: Album) {
+        setStar(!isStarred(id: album.id, initial: album.starred), id: album.id) { client, starred in
+            try await client.setStarred(starred, albumId: album.id)
+        }
+    }
+
+    func toggleStar(artist: Artist) {
+        setStar(!isStarred(id: artist.id, initial: artist.starred), id: artist.id) { client, starred in
+            try await client.setStarred(starred, artistId: artist.id)
+        }
+    }
+
+    private func setStar(_ starred: Bool, id: String,
+                         call: @escaping (SubsonicClient, Bool) async throws -> Void) {
+        guard let client else { return }
+        starOverrides[id] = starred
+        Task {
+            do {
+                try await call(client, starred)
+            } catch {
+                starOverrides[id] = !starred
+            }
+        }
     }
 
     /// Accetta anche indirizzi scritti "a mano": aggiunge http:// e toglie la / finale.

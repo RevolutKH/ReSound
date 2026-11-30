@@ -35,9 +35,7 @@ struct HomeView: View {
             }
             .background(Theme.background.ignoresSafeArea())
             .navigationTitle(greeting)
-            .navigationDestination(for: Album.self) { album in
-                AlbumDetailView(album: album)
-            }
+            .musicDestinations()
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
