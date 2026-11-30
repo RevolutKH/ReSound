@@ -336,9 +336,8 @@ struct NowPlayingView: View {
     /// BPM del file, oppure quello riconosciuto ascoltando (con la tilde).
     private func bpmLabel(_ song: Song) -> String {
         if let bpm = song.bpm, bpm > 30 { return "\(bpm) BPM" }
-        if let detected = player.detectedBPM { return "~\(detected) BPM" }
+        if let detected = player.detectedBPM { return "\(detected) BPM" }
         if !player.analysisStatus.isEmpty { return player.analysisStatus + "…" }
-        if player.trackAnalysis != nil { return "SENZA CASSA" }
         return "— BPM"
     }
 

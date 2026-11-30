@@ -34,10 +34,7 @@ final class PlayerController {
     /// Forma d'onda del brano attuale.
     var waveform: [Float]? { trackAnalysis?.waveform }
     /// BPM trovato analizzando il brano.
-    var detectedBPM: Int? {
-        guard let analysis = trackAnalysis, analysis.hasBeat else { return nil }
-        return Int(analysis.bpm.rounded())
-    }
+    var detectedBPM: Int? { trackAnalysis.map { Int($0.bpm.rounded()) } }
     var repeatMode: RepeatMode = .off
     var showFullPlayer = false
 
