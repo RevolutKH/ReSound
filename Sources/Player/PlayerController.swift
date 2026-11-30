@@ -114,9 +114,11 @@ final class PlayerController {
         advance(userInitiated: true)
     }
 
-    func previous() {
+    /// Brano precedente. Con il tasto: se sei oltre i 3 secondi ricomincia il brano.
+    /// Con lo scorrimento (alwaysChangeTrack) passa sempre al brano prima.
+    func previous(alwaysChangeTrack: Bool = false) {
         guard let index = currentIndex else { return }
-        if currentTime > 3 || index == 0 {
+        if index == 0 || (!alwaysChangeTrack && currentTime > 3) {
             seek(to: 0)
         } else {
             currentIndex = index - 1
