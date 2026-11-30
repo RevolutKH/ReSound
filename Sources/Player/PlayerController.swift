@@ -100,6 +100,10 @@ final class PlayerController {
     @ObservationIgnored private var radioPresets: [RadioStation] = []
     @ObservationIgnored private let titleReader = StreamTitleReader()
     @ObservationIgnored private var radioStart: Task<Void, Never>?
+    /// Controllo periodico del titolo in onda (per le radio che non lo mandano nello stream).
+    @ObservationIgnored private var titlePoll: Task<Void, Never>?
+    /// Ultima volta che lo stream ha mandato da solo il titolo.
+    @ObservationIgnored private var lastStreamTitle: Date?
 
     init() {
         if let saved = UserDefaults.standard.object(forKey: Keys.crossfade) as? Double {
@@ -112,8 +116,11 @@ final class PlayerController {
         addObservers()
         configureRemoteCommands()
         titleReader.onTitle = { [weak self] title in
-            self?.streamTitle = title
-            self?.updateNowPlaying()
+            guard let self, let station = self.station else { return }
+            let clean = RadioNowPlaying.clean(title, stationName: station.name)
+            if clean != nil { self.lastStreamTitle = Date() }
+            self.streamTitle = clean ?? self.streamTitle
+            self.updateNowPlaying()
         }
         refreshBeatOffset()
     }
@@ -313,6 +320,7 @@ final class PlayerController {
         trackAnalysis = nil
         showFullPlayer = false
         radioStart?.cancel()
+        titlePoll?.cancel()
         station = nil
         streamTitle = nil
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
@@ -345,14 +353,6 @@ final class PlayerController {
         startStation()
     }
 
-    /// Aggiorna i dati della stazione in onda (es. logo trovato dopo).
-    func refreshStation(_ updated: RadioStation) {
-        guard station?.id == updated.id else { return }
-        let logoChanged = station?.logoURL != updated.logoURL
-        station = updated
-        if logoChanged { loadStationLogo(updated) }
-    }
-
     private func startStation() {
         guard let station else { return }
         radioStart?.cancel()
@@ -366,6 +366,30 @@ final class PlayerController {
             self.active.replaceCurrentItem(with: item)
             self.active.play()
             self.updateNowPlaying()
+            self.startTitlePolling(station, url: url)
+        }
+    }
+
+    /// Ogni 20 secondi chiede al server della radio cosa sta passando,
+    /// ma solo se lo stream non lo sta già comunicando da solo.
+    private func startTitlePolling(_ station: RadioStation, url: URL) {
+        titlePoll?.cancel()
+        lastStreamTitle = nil
+        titlePoll = Task {
+            try? await Task.sleep(for: .seconds(3))
+            while !Task.isCancelled, self.station?.id == station.id {
+                let recent = self.lastStreamTitle.map { Date().timeIntervalSince($0) < 45 } ?? false
+                if self.isPlaying, !recent {
+                    let title = await RadioNowPlaying.shared.title(for: url, stationName: station.name)
+                    guard !Task.isCancelled, self.station?.id == station.id else { return }
+                    if let title, title != self.streamTitle {
+                        self.streamTitle = title
+                        self.updateNowPlaying()
+                    }
+                    if await RadioNowPlaying.shared.isUnsupported(url) { return }
+                }
+                try? await Task.sleep(for: .seconds(20))
+            }
         }
     }
 
@@ -381,6 +405,7 @@ final class PlayerController {
     private func leaveRadio() {
         guard station != nil else { return }
         radioStart?.cancel()
+        titlePoll?.cancel()
         active.pause()
         active.replaceCurrentItem(with: nil)
         station = nil
@@ -391,9 +416,9 @@ final class PlayerController {
     private func loadStationLogo(_ station: RadioStation) {
         currentArtwork = nil
         palette = .standard
-        guard let url = station.logoURL else { updateNowPlaying(); return }
+        updateNowPlaying()
         Task {
-            let image = await ArtworkCache.shared.image(key: "radio-" + url.absoluteString, url: url)
+            let image = await RadioLogoFinder.shared.image(for: station)
             guard self.station?.id == station.id, let image else { return }
             self.currentArtwork = image
             let palette = await Task.detached(priority: .userInitiated) {
@@ -830,11 +855,18 @@ final class StreamTitleReader: NSObject, AVPlayerItemMetadataOutputPushDelegate 
                         didOutputTimedMetadataGroups groups: [AVTimedMetadataGroup],
                         from track: AVPlayerItemTrack?) {
         let items = groups.flatMap(\.items)
-        guard let item = items.first(where: { $0.identifier == .icyMetadataStreamTitle })
-                ?? items.first(where: { $0.commonKey == .commonKeyTitle }) else { return }
+        let titleItem = items.first(where: { $0.identifier == .icyMetadataStreamTitle })
+            ?? items.first(where: { $0.commonKey == .commonKeyTitle })
+        let artistItem = items.first(where: { $0.commonKey == .commonKeyArtist })
+        guard let titleItem else { return }
         Task { @MainActor [weak self] in
-            let raw = try? await item.load(.stringValue)
-            let title = raw?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let raw = try? await titleItem.load(.stringValue)
+            var title = raw?.trimmingCharacters(in: .whitespacesAndNewlines)
+            // Flussi HLS: titolo e artista arrivano separati.
+            if let artistItem, let artist = try? await artistItem.load(.stringValue),
+               !artist.isEmpty, let current = title, !current.isEmpty, !current.contains(artist) {
+                title = "\(artist) - \(current)"
+            }
             self?.onTitle?(title?.isEmpty == false ? title : nil)
         }
     }

@@ -171,19 +171,6 @@ final class SubsonicClient {
         return playlist
     }
 
-    // MARK: - Radio
-
-    /// Le stazioni radio aggiunte su Navidrome.
-    func internetRadioStations() async throws -> [RadioStation] {
-        let response = try await request("getInternetRadioStations", as: InternetRadioStationsResponse.self)
-        return (response.internetRadioStations?.internetRadioStation ?? []).compactMap { item in
-            guard let stream = URL(string: item.streamUrl.trimmingCharacters(in: .whitespaces)) else { return nil }
-            return RadioStation(id: "nd-" + item.id, name: item.name, streamURL: stream,
-                                logoURL: nil, homepage: item.homePageUrl.flatMap { URL(string: $0) },
-                                source: .navidrome)
-        }
-    }
-
     // MARK: - Ricerca, preferiti, casuali
 
     func search(_ query: String,

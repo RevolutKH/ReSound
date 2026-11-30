@@ -290,17 +290,3 @@ struct TopSongsResponse: SubsonicBody {
     let topSongs: Container?
 }
 
-// MARK: - Radio su Navidrome
-
-struct InternetRadioStationsResponse: SubsonicBody {
-    struct Station: Decodable {
-        let id: String
-        let name: String
-        let streamUrl: String
-        let homePageUrl: String?
-    }
-    struct Container: Decodable { let internetRadioStation: [Station]? }
-    let status: String
-    let error: SubsonicAPIError?
-    let internetRadioStations: Container?
-}

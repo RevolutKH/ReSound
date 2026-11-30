@@ -85,27 +85,36 @@ enum RadioBrowser {
     private static func stations(_ path: String, query: [URLQueryItem]) async throws -> [RadioStation] {
         let data = try await get(path, query: query)
         let list = try JSONDecoder().decode([RBStation].self, from: data)
-        var seen = Set<String>()
-        return list.compactMap { item in
+        var result: [RadioStation] = []
+        var indexByName: [String: Int] = [:]
+        for item in list {
             let address = (item.url_resolved?.isEmpty == false ? item.url_resolved : item.url) ?? ""
             guard let stream = URL(string: address.trimmingCharacters(in: .whitespaces)),
                   let name = item.name?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty
-            else { return nil }
-            // Lo stesso nome compare spesso più volte: si tiene la versione più ascoltata.
+            else { continue }
+            let logo = item.favicon.flatMap { $0.isEmpty ? nil : URL(string: $0) }
+            let homepage = item.homepage.flatMap { $0.isEmpty ? nil : URL(string: $0) }
+            // Lo stesso nome compare spesso più volte: si tiene la versione più ascoltata,
+            // ma se le manca il logo (o il sito) lo si prende da un doppione.
             let key = name.lowercased()
-            guard !seen.contains(key) else { return nil }
-            seen.insert(key)
-            return RadioStation(id: "rb-" + item.stationuuid,
+            if let index = indexByName[key] {
+                if result[index].logoURL == nil { result[index].logoURL = logo }
+                if result[index].homepage == nil { result[index].homepage = homepage }
+                continue
+            }
+            indexByName[key] = result.count
+            result.append(RadioStation(id: "rb-" + item.stationuuid,
                                 name: name,
                                 streamURL: stream,
-                                logoURL: item.favicon.flatMap { $0.isEmpty ? nil : URL(string: $0) },
-                                homepage: item.homepage.flatMap { URL(string: $0) },
+                                logoURL: logo,
+                                homepage: homepage,
                                 country: item.countrycode,
                                 codec: item.codec,
                                 bitrate: item.bitrate,
                                 tags: item.tags,
-                                source: .radioBrowser)
+                                source: .radioBrowser))
         }
+        return result
     }
 
     /// Cerca per nome (ordinate dalle più ascoltate, senza quelle guaste).
@@ -115,7 +124,7 @@ enum RadioBrowser {
             URLQueryItem(name: "order", value: "clickcount"),
             URLQueryItem(name: "reverse", value: "true"),
             URLQueryItem(name: "hidebroken", value: "true"),
-            URLQueryItem(name: "limit", value: "60")
+            URLQueryItem(name: "limit", value: "120")
         ])
     }
 
@@ -126,24 +135,8 @@ enum RadioBrowser {
             URLQueryItem(name: "order", value: "clickcount"),
             URLQueryItem(name: "reverse", value: "true"),
             URLQueryItem(name: "hidebroken", value: "true"),
-            URLQueryItem(name: "limit", value: "40")
+            URLQueryItem(name: "limit", value: "80")
         ])
-    }
-
-    /// Cerca nel catalogo la stazione con lo stesso indirizzo (per trovare logo e formato).
-    static func match(streamURL: URL, name: String) async -> RadioStation? {
-        if let found = try? await stations("/json/stations/byurl", query: [
-            URLQueryItem(name: "url", value: streamURL.absoluteString)
-        ]).first {
-            return found
-        }
-        return try? await stations("/json/stations/search", query: [
-            URLQueryItem(name: "name", value: name),
-            URLQueryItem(name: "name_exact", value: "true"),
-            URLQueryItem(name: "order", value: "clickcount"),
-            URLQueryItem(name: "reverse", value: "true"),
-            URLQueryItem(name: "limit", value: "1")
-        ]).first
     }
 
     /// Segnala al catalogo che la stazione è stata ascoltata (così resta "viva" nelle classifiche).
@@ -190,7 +183,9 @@ final class RadioPresets {
     init() {
         if let data = UserDefaults.standard.data(forKey: Self.key),
            let saved = try? JSONDecoder().decode([RadioStation?].self, from: data) {
-            slots = Array((saved + Array(repeating: nil, count: Self.count)).prefix(Self.count))
+            // Le radio di Navidrome non si usano più: si tolgono dai preset.
+            let kept = saved.map { $0?.source == .navidrome ? nil : $0 }
+            slots = Array((kept + Array(repeating: nil, count: Self.count)).prefix(Self.count))
         } else {
             slots = Array(repeating: nil, count: Self.count)
         }
@@ -211,9 +206,4 @@ final class RadioPresets {
         }
     }
 
-    /// Aggiorna logo e dettagli di una stazione già salvata (es. trovati dopo su Radio Browser).
-    func refresh(_ station: RadioStation) {
-        guard let index = index(of: station) else { return }
-        set(station, at: index)
-    }
 }

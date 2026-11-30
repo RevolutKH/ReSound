@@ -107,7 +107,7 @@ struct MiniPlayerPanel: View {
     @ViewBuilder
     private var info: some View {
         if let station = player.station {
-            StationLogo(url: station.logoURL, size: 46, cornerRadius: 10)
+            StationLogo(station: station, size: 46, cornerRadius: 10)
             VStack(alignment: .leading, spacing: 3) {
                 Text(station.name)
                     .font(.doto(14, black: true))

@@ -62,9 +62,10 @@ Concentriamoci. · Caffè e cassa dritta? · Vai di {artista} · Oggi {genere}? 
 È da un po' che non senti {artista} · {genere} a palla? · Lunedì, eh? · Venerdì, si parte · Buongiorno, si fa per dire
 
 ## Radio (fase 2, fatta)
-- Fonti: stazioni aggiunte su Navidrome ("SUL TUO SERVER") + catalogo libero Radio Browser (ricerca; a vuoto mostra le più ascoltate in Italia).
-- Le stazioni di Navidrome prendono logo e formato da Radio Browser cercando lo stesso indirizzo.
+- Fonte unica: catalogo libero Radio Browser (ricerca; a vuoto mostra le più ascoltate in Italia). Le radio di Navidrome sono state tolte.
+- Logo: quello del catalogo (anche preso da un doppione con lo stesso nome); se manca o è minuscolo si cerca sul sito della radio (icona per iPhone, icona del sito, anteprima, favicon). L'indirizzo trovato si ricorda.
+- Titolo in onda: metadati dentro lo stream (ICY o HLS); se non arrivano, ogni 20 s si chiede al server della radio (ICY diretto, stato Icecast, Shoutcast v2/v1). Non tutte le radio lo comunicano.
 - 6 preset salvati sul telefono: tocco = accendi, preset vuoto = cerca e riempi, pressione lunga = cambia/svuota.
-- Display: LED verde in onda, stato (SPENTO / SINTONIZZO / IN ONDA / PAUSA), formato, logo, titolo in onda (metadati ICY), scala 88–108 con l'ago sul preset.
+- Display: LED verde in onda, stato (SPENTO / SINTONIZZO / IN ONDA / PAUSA), formato, logo, titolo in onda, scala 88–108 con l'ago sul preset.
 - Avanti/indietro (anche da schermata di blocco e cuffie) passano da un preset all'altro. Accendere la radio svuota la coda della musica.
 - Il mini-player mostra la stazione; toccandolo si apre la scheda Radio.

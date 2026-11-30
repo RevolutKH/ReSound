@@ -1,15 +1,11 @@
 import SwiftUI
 
-/// Scheda Radio: sintonizzatore con display, 6 preset e le stazioni del server.
+/// Scheda Radio: sintonizzatore con display e 6 preset.
 struct RadioView: View {
-    @Environment(AppSession.self) private var session
     @Environment(PlayerController.self) private var player
     @Environment(RadioPresets.self) private var presets
 
-    @State private var serverStations: [RadioStation] = []
-    @State private var serverLoaded = false
     @State private var search: SearchTarget?
-    @State private var stationToSave: RadioStation?
 
     /// Ricerca aperta: per ascoltare, oppure per riempire un preset preciso.
     struct SearchTarget: Identifiable {
@@ -25,7 +21,6 @@ struct RadioView: View {
                     TunerDisplay()
                     transport
                     presetGrid
-                    serverSection
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 12)
@@ -36,20 +31,8 @@ struct RadioView: View {
             .background(Theme.background.ignoresSafeArea())
             .statusBarShield()
             .toolbar(.hidden, for: .navigationBar)
-            .task { await loadServerStations() }
             .sheet(item: $search) { target in
                 RadioSearchView(slot: target.slot)
-            }
-            .confirmationDialog("Salva nel preset", isPresented: Binding(
-                get: { stationToSave != nil },
-                set: { if !$0 { stationToSave = nil } }
-            ), titleVisibility: .visible) {
-                ForEach(0..<RadioPresets.count, id: \.self) { index in
-                    Button("\(index + 1) · \(presets.slots[index]?.name ?? "vuoto")") {
-                        if let station = stationToSave { presets.set(station, at: index) }
-                        stationToSave = nil
-                    }
-                }
             }
         }
     }
@@ -160,59 +143,10 @@ struct RadioView: View {
         }
     }
 
-    // MARK: Stazioni su Navidrome
-
-    @ViewBuilder
-    private var serverSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            sectionTitle("SUL TUO SERVER")
-            if !serverLoaded {
-                ProgressView().tint(.white).frame(maxWidth: .infinity).padding(20)
-            } else if serverStations.isEmpty {
-                Text("Nessuna radio su Navidrome.")
-                    .font(.doto(12))
-                    .foregroundStyle(Theme.textTertiary)
-            } else {
-                VStack(spacing: 0) {
-                    ForEach(serverStations) { station in
-                        StationRow(station: station,
-                                   onAir: player.station?.id == station.id,
-                                   accent: player.palette.accent,
-                                   onPlay: { player.playRadio(station, presets: presets.filled) },
-                                   onSave: { stationToSave = station })
-                    }
-                }
-                .padding(.vertical, 4)
-                .recessed(cornerRadius: 18)
-            }
-        }
-    }
-
     private func sectionTitle(_ text: String) -> some View {
         Text(text)
             .font(.doto(13, black: true))
             .foregroundStyle(Theme.textSecondary)
-    }
-
-    /// Carica le radio di Navidrome e cerca su Radio Browser logo e formato di ciascuna.
-    private func loadServerStations() async {
-        guard let client = session.client else { serverLoaded = true; return }
-        let list = (try? await client.internetRadioStations()) ?? []
-        serverStations = list
-        serverLoaded = true
-        for station in list {
-            guard let found = await RadioBrowser.match(streamURL: station.streamURL, name: station.name) else { continue }
-            var enriched = station
-            enriched.logoURL = found.logoURL
-            enriched.country = found.country
-            enriched.codec = found.codec
-            enriched.bitrate = found.bitrate
-            if let index = serverStations.firstIndex(of: station) {
-                serverStations[index] = enriched
-            }
-            presets.refresh(enriched)
-            player.refreshStation(enriched)
-        }
     }
 }
 
@@ -240,7 +174,7 @@ struct TunerDisplay: View {
             }
 
             HStack(spacing: 14) {
-                StationLogo(url: station?.logoURL, size: 92, cornerRadius: 16)
+                StationLogo(station: station, size: 92, cornerRadius: 16)
                 VStack(alignment: .leading, spacing: 6) {
                     Text(station?.name ?? "NESSUNA STAZIONE")
                         .font(.doto(20, black: true))
@@ -347,7 +281,7 @@ struct PresetKey: View {
                     LED(on: onAir, color: Theme.ledGreen, size: 6)
                 }
                 if let station {
-                    StationLogo(url: station.logoURL, size: 34, cornerRadius: 8)
+                    StationLogo(station: station, size: 34, cornerRadius: 8)
                     Text(station.name)
                         .font(.doto(10, black: true))
                         .lineLimit(1)
@@ -383,7 +317,7 @@ struct StationRow: View {
         HStack(spacing: 12) {
             Button(action: onPlay) {
                 HStack(spacing: 12) {
-                    StationLogo(url: station.logoURL, size: 44, cornerRadius: 10)
+                    StationLogo(station: station, size: 44, cornerRadius: 10)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(station.name)
                             .font(.doto(14, black: true))
@@ -413,7 +347,7 @@ struct StationRow: View {
 // MARK: - Logo della stazione
 
 struct StationLogo: View {
-    let url: URL?
+    let station: RadioStation?
     var size: CGFloat
     var cornerRadius: CGFloat = 10
 
@@ -436,10 +370,10 @@ struct StationLogo: View {
         }
         .frame(width: size, height: size)
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-        .task(id: url) {
+        .task(id: station?.id) {
             image = nil
-            guard let url else { return }
-            image = await ArtworkCache.shared.image(key: "radio-" + url.absoluteString, url: url)
+            guard let station else { return }
+            image = await RadioLogoFinder.shared.image(for: station)
         }
         .accessibilityHidden(true)
     }
