@@ -1,0 +1,62 @@
+# Re:Sound — direzione design «Hardware vivo»
+
+Tavola di riferimento: https://claude.ai/artifact/6hV1VE19NjmQKHkWvpgiRG
+
+## Regole generali
+- Un unico linguaggio in tutta l'app: telaio scuro, tasti fisici, LED per gli stati, colori dall'album.
+- **Un solo font**: Doto (dot-matrix, open-source) per tutto il testo dell'app.
+- **Tasti**: tutti della stessa misura, niente gerarchia di grandezze. Faccia in rilievo, bordo luminoso in alto,
+  ombra solida sotto; premuti affondano di 4 px.
+- **Colore**: solo l'azione principale è colorata (play). Tutti gli altri tasti sono uguali e scuri.
+- **Simboli**: vintage da lettore CD (|◀◀ ▶▶|, triangolo, barre squadrate), scritte incise (RANDOM, REPEAT)
+  e icone in pixel art (testi, AirPlay, playlist, coda).
+- **LED**: un tasto attivo ha il LED acceso.
+- **Vibrazioni**: play = colpo pieno, avanti/indietro = medio, funzioni = click secco, tacche = tic leggero.
+
+## Vivo
+- Il battito segue il brano in tempo reale (analisi dell'audio), non un ritmo fisso.
+- Colori: 4–5 sfumature prese dalla copertina. Copertina scura ma brano veloce/energico → colori vivi comunque.
+- Umore approssimato: BPM + energia (energico/calmo), tonalità maggiore/minore + brillantezza + tag Last.fm (allegro/triste).
+- In pausa tutto si ferma. Schermo spento e «Riduci movimento» di iOS: animazioni ferme.
+
+## Player
+- Display: tempo e info in Doto. Info secondarie: BPM e qualità del file (es. FLAC 24·96). Niente etichetta umore.
+- Barra di avanzamento a tacche; mentre la trascini diventa la forma d'onda del brano, al rilascio torna a tacche.
+- RANDOM con LED. REPEAT con due LED: spenti = off, uno = ripeti brano, due = ripeti album/playlist.
+- Tasto VOLUME al posto del cuore: toccato si allunga verso l'alto e diventa la rotella a tacche (vibra a ogni tacca),
+  la copertina si sposta a sinistra; dopo 3 s torna tasto. Tenuto premuto: la rotella resta aperta finché non lo ritocchi.
+- Fila in basso: AirPlay · PLAYLIST · TESTI. PLAYLIST apre ai lati CREA (sinistra) e AGGIUNGI (destra), LED acceso quando aperto.
+- Scorrimento a sinistra/destra sulla copertina e sul mini-player per cambiare brano.
+
+## Home
+- Saluto casuale a ogni apertura (lista sotto).
+- Riquadri mix: I tuoi più ascoltati, Radio infinita, Dai tuoi artisti preferiti.
+- In basso un unico modulo: mini-player (pannello con sfumatura calda) + 5 tasti uguali:
+  Libreria · Radio · Home · Podcast · Cerca. La sezione attiva ha il disegno acceso in arancione.
+- Mini-player: 24 LED di avanzamento, quello attuale pulsa a tempo. Play colorato, avanti scuro.
+
+## Schermata di blocco
+- Niente widget e niente Live Activity.
+- Copertina a schermo intero di iOS 26+: copertina ferma con bordi sfumati nello sfondo, sfondo animato con i colori del brano
+  (video generato dall'app, API MPMediaItemAnimatedArtwork).
+
+## Radio
+- Stazioni da Navidrome. Sintonia da autoradio (scala, lancetta, ON AIR), 6 memorie: quella in onda resta abbassata con LED.
+- Accanto ai tasti: logo della stazione (Navidrome → sito della radio → Radio Browser → targhetta col nome).
+
+## Podcast (gestiti nell'app, feed RSS, solo streaming)
+- Tocca l'episodio per ascoltarlo. Due tasti: riproduci dopo (freccia su) e in fondo alla coda (freccia giù).
+- LED: arancione = in coda (vince sul verde), verde = già ascoltato, spento = nuovo.
+- Mini-player: +30 s al posto di «successivo».
+
+## Riproduzione
+- Crossfade sì. Automix più avanti. Gapless non serve.
+
+## Icona
+- Proposta R: tasto chiaro grigio perla con simbolo di espulsione ⏏ arancione e LED.
+
+## Saluti (23)
+Giù di corda? · Una gioia? · Giornata tosta? · Tutto a posto, capo? · Serve una carica? · Che aria tira oggi? ·
+Respira. Play. · Spacca tutto · Cosa droppiamo oggi? · Alza il volume · Fuoco alle trombe · Sotto cassa! · Oggi si suda ·
+Concentriamoci. · Caffè e cassa dritta? · Vai di {artista} · Oggi {genere}? · Ancora {artista}? Ok. ·
+È da un po' che non senti {artista} · {genere} a palla? · Lunedì, eh? · Venerdì, si parte · Buongiorno, si fa per dire
