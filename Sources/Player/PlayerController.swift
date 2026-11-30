@@ -313,7 +313,8 @@ final class PlayerController {
     /// Quando il brano attuale è scaricato, calcola la sua forma d'onda.
     private func prepareBuffer() {
         guard let client, let index = currentIndex, let current = currentSong else { return }
-        let upcoming = (1...3).compactMap { queue[safe: index + $0] }
+        let ahead = max(0, min(AppSettings.prefetchCount, 5))
+        let upcoming = ahead > 0 ? (1...ahead).compactMap { queue[safe: index + $0] } : []
         let previous = queue[safe: index - 1]
         var keep = Set(upcoming.map(\.id))
         keep.insert(current.id)
@@ -497,7 +498,7 @@ final class PlayerController {
     /// Valore del battito adesso (0…1). Se l'analisi non è ancora pronta,
     /// solo un respiro lento: niente finti colpi fuori tempo.
     func currentPulse(now: Double = Date().timeIntervalSinceReferenceDate) -> Double {
-        guard isPlaying else { return 0 }
+        guard isPlaying, AppSettings.animationsEnabled else { return 0 }
         if let analysis = trackAnalysis, analysis.songId == currentSong?.id {
             return analysis.pulse(at: playbackTime())
         }

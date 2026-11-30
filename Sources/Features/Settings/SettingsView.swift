@@ -1,0 +1,224 @@
+import SwiftUI
+
+/// Impostazioni: si aprono dal tasto con l'iniziale, in alto a destra nella Home.
+struct SettingsView: View {
+    @Environment(AppSession.self) private var session
+    @Environment(PlayerController.self) private var player
+    @Environment(\.dismiss) private var dismiss
+
+    @AppStorage(AppSettings.Keys.haptics) private var hapticsEnabled = true
+    @AppStorage(AppSettings.Keys.animations) private var animationsEnabled = true
+    @AppStorage(AppSettings.Keys.prefetch) private var prefetchCount = 3
+    @AppStorage(AppSettings.Keys.wifiQuality) private var wifiQuality = StreamQuality.original.rawValue
+    @AppStorage(AppSettings.Keys.cellularQuality) private var cellularQuality = StreamQuality.original.rawValue
+
+    @State private var bufferSize: Int64 = 0
+    @State private var confirmLogout = false
+
+    var body: some View {
+        @Bindable var player = player
+
+        ScrollView {
+            VStack(alignment: .leading, spacing: 26) {
+                header
+
+                section("PROFILO") {
+                    infoRow("Utente", session.client?.credentials.username ?? "-")
+                    infoRow("Server", serverName)
+                    infoRow("Indirizzo", session.client?.credentials.url.absoluteString ?? "-")
+                    wideKey("ESCI DALL'ACCOUNT", led: Color(hex: 0xFF5C5C)) { confirmLogout = true }
+                }
+
+                section("RIPRODUZIONE") {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Text("Crossfade")
+                            Spacer()
+                            Text(player.crossfadeSeconds == 0 ? "OFF" : "\(Int(player.crossfadeSeconds)) S")
+                                .font(.doto(18, black: true))
+                                .foregroundStyle(Theme.accent)
+                        }
+                        TickScrubBar(fraction: player.crossfadeSeconds / 12, accent: Theme.accent, isDragging: false) { value in
+                            player.crossfadeSeconds = (value * 12).rounded()
+                        } onEnded: { value in
+                            player.crossfadeSeconds = (value * 12).rounded()
+                        }
+                        Text("0 = spento. Il brano dopo entra mentre l'altro sfuma.")
+                            .font(.doto(12))
+                            .foregroundStyle(Theme.textTertiary)
+                    }
+                    qualityRow("Qualità in Wi-Fi", selection: $wifiQuality)
+                    qualityRow("Qualità su rete mobile", selection: $cellularQuality)
+                }
+
+                section("BUFFER") {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Brani scaricati in anticipo")
+                            Text("Per non fermarti in galleria")
+                                .font(.doto(12))
+                                .foregroundStyle(Theme.textTertiary)
+                        }
+                        Spacer()
+                        HardKey(size: 44, accessibilityLabel: "Meno brani in anticipo", action: {
+                            prefetchCount = max(prefetchCount - 1, 0)
+                        }) { Text("−").font(.doto(20, black: true)) }
+                        Text("\(prefetchCount)")
+                            .font(.doto(24, black: true))
+                            .foregroundStyle(Theme.accent)
+                            .frame(width: 30)
+                            .accessibilityLabel("\(prefetchCount) brani")
+                        HardKey(size: 44, accessibilityLabel: "Più brani in anticipo", action: {
+                            prefetchCount = min(prefetchCount + 1, 5)
+                        }) { Text("+").font(.doto(20, black: true)) }
+                    }
+                    infoRow("Spazio usato", ByteCountFormatter.string(fromByteCount: bufferSize, countStyle: .file).uppercased())
+                    wideKey("SVUOTA BUFFER", led: Theme.accent) {
+                        Task {
+                            await TrackCache.shared.clear()
+                            bufferSize = await TrackCache.shared.totalSize()
+                        }
+                    }
+                }
+
+                section("INTERFACCIA") {
+                    ledToggle("Vibrazioni dei tasti", isOn: $hapticsEnabled)
+                    ledToggle("Animazioni a tempo", isOn: $animationsEnabled)
+                }
+
+                section("IN ARRIVO") {
+                    Text("Profili, equalizzatore, timer di spegnimento, testi.")
+                        .foregroundStyle(Theme.textTertiary)
+                }
+
+                section("INFO") {
+                    infoRow("Versione", appVersion)
+                    infoRow("Font", "Doto · licenza OFL")
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 20)
+            .padding(.bottom, 40)
+        }
+        .scrollIndicators(.hidden)
+        .font(.doto(15))
+        .foregroundStyle(Theme.ink)
+        .background(Theme.background.ignoresSafeArea())
+        .task { bufferSize = await TrackCache.shared.totalSize() }
+        .confirmationDialog("Vuoi uscire dall'account?", isPresented: $confirmLogout, titleVisibility: .visible) {
+            Button("Esci", role: .destructive) {
+                dismiss()
+                session.logout()
+            }
+            Button("Annulla", role: .cancel) {}
+        }
+    }
+
+    // MARK: - Pezzi
+
+    private var header: some View {
+        HStack {
+            Text("IMPOSTAZIONI")
+                .font(.doto(26, black: true))
+                .accessibilityAddTraits(.isHeader)
+            Spacer()
+            HardKey(accessibilityLabel: "Chiudi impostazioni", action: { dismiss() }) {
+                GlyphView(glyph: .close, size: 18)
+            }
+        }
+    }
+
+    private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title)
+                .font(.doto(13, black: true))
+                .tracking(2)
+                .foregroundStyle(Theme.textSecondary)
+                .accessibilityAddTraits(.isHeader)
+            VStack(alignment: .leading, spacing: 16) {
+                content()
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .recessed(cornerRadius: 20)
+        }
+    }
+
+    private func infoRow(_ label: String, _ value: String) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(label)
+                .foregroundStyle(Theme.textSecondary)
+            Spacer(minLength: 16)
+            Text(value)
+                .font(.doto(15, black: true))
+                .multilineTextAlignment(.trailing)
+                .lineLimit(2)
+                .truncationMode(.middle)
+        }
+    }
+
+    /// Interruttore "hardware": tasto con LED acceso/spento.
+    private func ledToggle(_ label: String, isOn: Binding<Bool>) -> some View {
+        HStack {
+            Text(label)
+            Spacer()
+            HardKey(size: 52, accessibilityLabel: label, action: { isOn.wrappedValue.toggle() }) {
+                VStack(spacing: 5) {
+                    Text(isOn.wrappedValue ? "ON" : "OFF").font(.doto(11, black: true))
+                    LED(on: isOn.wrappedValue)
+                }
+            }
+            .accessibilityValue(isOn.wrappedValue ? "attivo" : "spento")
+        }
+    }
+
+    /// Scelta della qualità: quattro tasti come le memorie di una radio, quello scelto resta abbassato.
+    private func qualityRow(_ label: String, selection: Binding<String>) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(label)
+            HStack(spacing: 8) {
+                ForEach(StreamQuality.allCases) { quality in
+                    let selected = selection.wrappedValue == quality.rawValue
+                    Button {
+                        selection.wrappedValue = quality.rawValue
+                    } label: {
+                        VStack(spacing: 5) {
+                            Text(quality.label).font(.doto(12, black: true))
+                            LED(on: selected)
+                        }
+                    }
+                    .buttonStyle(HardKeyStyle(kind: .dark, haptic: .click, cornerRadius: 12, latched: selected))
+                    .frame(height: 50)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityLabel(quality.accessibilityName)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
+        }
+    }
+
+    private func wideKey(_ title: String, led: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                LED(on: true, color: led)
+                Text(title).font(.doto(14, black: true))
+            }
+        }
+        .buttonStyle(HardKeyStyle(kind: .dark, haptic: .click, cornerRadius: 14))
+        .frame(height: 50)
+        .frame(maxWidth: .infinity)
+    }
+
+    private var serverName: String {
+        guard let info = session.serverInfo else { return "non raggiungibile" }
+        let name = (info.type ?? "subsonic").capitalized
+        if let version = info.serverVersion { return "\(name) \(version)" }
+        return name
+    }
+
+    private var appVersion: String {
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
+        return "\(version) (\(build))"
+    }
+}

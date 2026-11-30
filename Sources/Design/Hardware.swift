@@ -14,6 +14,7 @@ enum Haptics {
 
     @MainActor
     static func play(_ kind: Kind) {
+        guard AppSettings.hapticsEnabled else { return }
         switch kind {
         case .heavy: UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
         case .medium: UIImpactFeedbackGenerator(style: .medium).impactOccurred()

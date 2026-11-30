@@ -18,6 +18,7 @@ actor TrackCache {
 
     /// Estensione del file salvato: i formati che iPhone non legge arrivano già convertiti in MP3.
     static func fileExtension(for song: Song) -> String {
+        if SubsonicClient.transcodeBitRate(for: song) != nil { return "mp3" }
         let suffix = (song.suffix ?? "mp3").lowercased()
         let playable: Set<String> = ["mp3", "m4a", "aac", "flac", "wav", "aif", "aiff", "caf", "mp4"]
         if suffix == "alac" { return "m4a" }
@@ -58,6 +59,19 @@ actor TrackCache {
         let result = await task.value
         downloads[song.id] = nil
         return result
+    }
+
+    /// Spazio occupato dal buffer, in byte.
+    func totalSize() -> Int64 {
+        guard let files = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.fileSizeKey]) else { return 0 }
+        return files.reduce(Int64(0)) { sum, file in
+            sum + Int64((try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+        }
+    }
+
+    /// Svuota tutto il buffer.
+    func clear() {
+        trim(keeping: [])
     }
 
     /// Tiene solo i brani che servono (attuale, precedente, 3 successivi) e cancella il resto.

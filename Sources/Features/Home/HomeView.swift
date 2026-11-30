@@ -49,8 +49,8 @@ struct HomeView: View {
             .toolbar(.hidden, for: .navigationBar)
             .musicDestinations()
             .sheet(isPresented: $showAccount) {
-                AccountSheet()
-                    .presentationDetents([.medium, .large])
+                SettingsView()
+                    .presentationDragIndicator(.visible)
             }
             .refreshable { await load() }
             .task {
@@ -80,7 +80,7 @@ struct HomeView: View {
                     .accessibilityAddTraits(.isHeader)
             }
             Spacer(minLength: 8)
-            HardKey(accessibilityLabel: "Account e profilo", action: { showAccount = true }) {
+            HardKey(accessibilityLabel: "Impostazioni e profilo", action: { showAccount = true }) {
                 Text(String((session.client?.credentials.username ?? "?").prefix(1)).uppercased())
                     .font(.doto(20, black: true))
             }
@@ -315,54 +315,5 @@ struct ErrorBanner: View {
         .foregroundStyle(Color(hex: 0xFFB4B4))
         .padding(14)
         .recessed(cornerRadius: 14)
-    }
-}
-
-/// Info sul server e pulsante per uscire.
-struct AccountSheet: View {
-    @Environment(AppSession.self) private var session
-    @Environment(PlayerController.self) private var player
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        @Bindable var player = player
-        NavigationStack {
-            List {
-                Section("Riproduzione") {
-                    HStack {
-                        Text("Crossfade")
-                        Spacer()
-                        Text(player.crossfadeSeconds == 0 ? "OFF" : "\(Int(player.crossfadeSeconds)) S")
-                            .font(.doto(15, black: true))
-                            .foregroundStyle(Theme.accent)
-                    }
-                    Slider(value: $player.crossfadeSeconds, in: 0...12, step: 1)
-                        .tint(Theme.accent)
-                        .accessibilityLabel("Durata del crossfade")
-                        .accessibilityValue(player.crossfadeSeconds == 0 ? "spento" : "\(Int(player.crossfadeSeconds)) secondi")
-                }
-                Section("Server") {
-                    LabeledContent("Tipo", value: serverName)
-                    LabeledContent("Utente", value: session.client?.credentials.username ?? "-")
-                    LabeledContent("Indirizzo", value: session.client?.credentials.url.absoluteString ?? "-")
-                }
-                Section {
-                    Button("Esci", role: .destructive) {
-                        dismiss()
-                        session.logout()
-                    }
-                }
-            }
-            .font(.doto(15))
-            .navigationTitle("Account")
-            .navigationBarTitleDisplayMode(.inline)
-        }
-    }
-
-    private var serverName: String {
-        guard let info = session.serverInfo else { return "non raggiungibile" }
-        let name = (info.type ?? "subsonic").capitalized
-        if let version = info.serverVersion { return "\(name) \(version)" }
-        return name
     }
 }

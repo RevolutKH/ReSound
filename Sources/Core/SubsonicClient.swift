@@ -259,19 +259,28 @@ final class SubsonicClient {
         _ = try await request("scrobble", query: query, as: EmptyResponse.self)
     }
 
-    /// Indirizzo per lo streaming. I formati che iPhone non sa leggere
-    /// (opus, ogg, wma...) vengono convertiti in MP3 320 da Navidrome.
+    /// Indirizzo per lo streaming. I formati che iPhone non sa leggere (opus, ogg, wma...)
+    /// e le qualità ridotte scelte nelle Impostazioni arrivano convertiti in MP3 da Navidrome.
     func streamURL(for song: Song) -> URL? {
         var query = [URLQueryItem(name: "id", value: song.id)]
-        let unsupported: Set<String> = ["opus", "ogg", "oga", "wma", "ape", "wv", "mpc", "dsf", "dff", "webm"]
-        if let suffix = song.suffix?.lowercased(), unsupported.contains(suffix) {
+        if let bitRate = Self.transcodeBitRate(for: song) {
             query += [
                 URLQueryItem(name: "format", value: "mp3"),
-                URLQueryItem(name: "maxBitRate", value: "320"),
+                URLQueryItem(name: "maxBitRate", value: String(bitRate)),
                 URLQueryItem(name: "estimateContentLength", value: "true")
             ]
         }
         return url(for: "stream", query: query)
+    }
+
+    /// Se il brano va convertito in MP3, a quale qualità. nil = file originale.
+    static func transcodeBitRate(for song: Song) -> Int? {
+        let unsupported: Set<String> = ["opus", "ogg", "oga", "wma", "ape", "wv", "mpc", "dsf", "dff", "webm"]
+        let quality = AppSettings.currentQuality
+        if let suffix = song.suffix?.lowercased(), unsupported.contains(suffix) {
+            return quality.maxBitRate ?? 320
+        }
+        return quality.maxBitRate
     }
 
     // MARK: - Copertine

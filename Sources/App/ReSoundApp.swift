@@ -6,6 +6,7 @@ struct ReSoundApp: App {
 
     init() {
         AppearanceSetup.apply()
+        _ = NetworkMonitor.shared
     }
 
     var body: some Scene {

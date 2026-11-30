@@ -27,9 +27,10 @@ struct LiveBackground: View {
     var pulse: () -> Double = { 0 }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage(AppSettings.Keys.animations) private var animationsEnabled = true
 
     var body: some View {
-        let animate = isPlaying && !reduceMotion
+        let animate = isPlaying && !reduceMotion && animationsEnabled
         let energetic = bpm >= 115
         TimelineView(.animation(paused: !animate)) { timeline in
             let t = timeline.date.timeIntervalSinceReferenceDate
