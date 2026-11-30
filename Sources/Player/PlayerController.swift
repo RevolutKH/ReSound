@@ -28,6 +28,9 @@ final class PlayerController {
     /// Analisi del brano attuale (colpi, BPM, forma d'onda), pronta quando il file è nel buffer.
     private(set) var trackAnalysis: TrackAnalysis?
 
+    /// Cosa sta facendo l'analisi del brano attuale (spia nel display).
+    private(set) var analysisStatus = ""
+
     /// Forma d'onda del brano attuale.
     var waveform: [Float]? { trackAnalysis?.waveform }
     /// BPM trovato analizzando il brano.
@@ -300,6 +303,7 @@ final class PlayerController {
         currentTime = 0
         duration = Double(song.duration ?? 0)
         trackAnalysis = nil
+        analysisStatus = "SCARICO"
         updateNowPlaying()
         loadArtwork(for: song)
         prepareBuffer()
@@ -327,11 +331,19 @@ final class PlayerController {
 
         Task {
             await TrackCache.shared.trim(keeping: keep)
-            if let currentURL, let file = await TrackCache.shared.ensure(current, from: currentURL),
-               self.currentSong?.id == current.id {
+            guard let currentURL else { return }
+            let file = await TrackCache.shared.ensure(current, from: currentURL)
+            if self.currentSong?.id == current.id, self.trackAnalysis == nil {
+                self.analysisStatus = file == nil ? "ERRORE DOWNLOAD" : "ANALIZZO"
+            }
+            if let file, self.currentSong?.id == current.id {
                 let result = await AnalysisStore.shared.analysis(for: current.id, file: file)
+                if self.currentSong?.id == current.id, result == nil {
+                    self.analysisStatus = "ERRORE ANALISI"
+                }
                 if self.currentSong?.id == current.id, let result {
                     self.trackAnalysis = result
+                    self.analysisStatus = ""
                     // Se il file non dichiara il BPM, i colori si adeguano a quello trovato.
                     let energetic = self.effectiveBPM >= 115
                     if current.bpm == nil, energetic != self.paletteIsEnergetic {
@@ -502,7 +514,7 @@ final class PlayerController {
         if let analysis = trackAnalysis, analysis.songId == currentSong?.id {
             return analysis.pulse(at: playbackTime())
         }
-        return 0.2 + 0.2 * sin(now * 2 * .pi * 0.22)
+        return 0.35 + 0.35 * sin(now * 2 * .pi * 0.22)
     }
 
     // MARK: - Osservatori

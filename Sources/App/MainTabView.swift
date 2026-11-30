@@ -50,7 +50,7 @@ struct MainTabView: View {
                 screen(for: item)
                     // Lascia spazio in fondo: l'ultima riga non finisce sotto il modulo.
                     .safeAreaInset(edge: .bottom, spacing: 0) {
-                        Color.clear.frame(height: deckHeight)
+                        Color.clear.frame(height: deckHeight + 16)
                     }
                     .toolbar(.hidden, for: .tabBar)
                     .tag(item)

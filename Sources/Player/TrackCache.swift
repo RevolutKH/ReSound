@@ -136,7 +136,7 @@ actor AnalysisStore {
     func analysis(for songId: String, file: URL) async -> TrackAnalysis? {
         if let cached = memory[songId] { return cached }
         let result = await Task.detached(priority: .utility) {
-            Self.analyze(songId: songId, file: file)
+            await Self.analyze(songId: songId, file: file)
         }.value
         if let result {
             if memory.count > 20 { memory.removeAll() }
@@ -147,41 +147,66 @@ actor AnalysisStore {
 
     // MARK: - Analisi
 
-    private static func decodeMono8k(file: URL) -> [Float]? {
+    /// Legge il file e restituisce l'audio in mono a circa 8 kHz.
+    /// Si fa decodificare a iOS il formato originale (il modo più compatibile)
+    /// e si riduce poi a mano: media dei canali e dei campioni.
+    private static func decodeMono8k(file: URL) async -> [Float]? {
         let asset = AVURLAsset(url: file)
-        guard let track = asset.tracks(withMediaType: .audio).first,
+        guard let track = try? await asset.loadTracks(withMediaType: .audio).first,
               let reader = try? AVAssetReader(asset: asset) else { return nil }
         let settings: [String: Any] = [
             AVFormatIDKey: kAudioFormatLinearPCM,
-            AVLinearPCMBitDepthKey: 16,
-            AVLinearPCMIsFloatKey: false,
+            AVLinearPCMBitDepthKey: 32,
+            AVLinearPCMIsFloatKey: true,
             AVLinearPCMIsBigEndianKey: false,
-            AVLinearPCMIsNonInterleaved: false,
-            AVNumberOfChannelsKey: 1,
-            AVSampleRateKey: 8_000
+            AVLinearPCMIsNonInterleaved: false
         ]
         let output = AVAssetReaderTrackOutput(track: track, outputSettings: settings)
+        output.alwaysCopiesSampleData = false
         guard reader.canAdd(output) else { return nil }
         reader.add(output)
         guard reader.startReading() else { return nil }
 
-        var samples: [Float] = []
-        samples.reserveCapacity(8_000 * 300)
+        var result: [Float] = []
+        result.reserveCapacity(8_000 * 300)
+        var accumulator: Float = 0
+        var accumulated = 0
+        var factor = 0
+        var channels = 2
+
         while let buffer = output.copyNextSampleBuffer() {
+            if factor == 0, let description = CMSampleBufferGetFormatDescription(buffer),
+               let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(description)?.pointee {
+                channels = max(Int(asbd.mChannelsPerFrame), 1)
+                factor = max(Int((asbd.mSampleRate / 8_000).rounded()), 1)
+            }
+            if factor == 0 { factor = 6 }
             guard let block = CMSampleBufferGetDataBuffer(buffer) else { continue }
             let length = CMBlockBufferGetDataLength(block)
-            var chunk = [Int16](repeating: 0, count: length / 2)
+            var chunk = [Float](repeating: 0, count: length / 4)
             let status = chunk.withUnsafeMutableBytes { raw in
                 CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: length, destination: raw.baseAddress!)
             }
             guard status == kCMBlockBufferNoErr else { continue }
-            for value in chunk { samples.append(Float(value) / 32_768) }
+            var i = 0
+            while i + channels <= chunk.count {
+                var mono: Float = 0
+                for c in 0..<channels { mono += chunk[i + c] }
+                accumulator += mono / Float(channels)
+                accumulated += 1
+                if accumulated == factor {
+                    result.append(accumulator / Float(factor))
+                    accumulator = 0
+                    accumulated = 0
+                }
+                i += channels
+            }
         }
-        return samples.isEmpty ? nil : samples
+        return result.isEmpty ? nil : result
     }
 
-    private static func analyze(songId: String, file: URL) -> TrackAnalysis? {
-        guard let samples = decodeMono8k(file: file) else { return nil }
+    private static func analyze(songId: String, file: URL) async -> TrackAnalysis? {
+        guard let samples = await decodeMono8k(file: file) else { return nil }
         let hop = 80                       // 10 ms a 8 kHz → 100 valori al secondo
         let frames = samples.count / hop
         guard frames > 200 else { return nil }
