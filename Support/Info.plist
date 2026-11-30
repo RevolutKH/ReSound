@@ -23,12 +23,12 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 
-	<!-- Permette di collegarsi a Navidrome in HTTP (non solo HTTPS) -->
+	<!-- Permette di collegarsi a Navidrome in HTTP (non solo HTTPS).
+	     ATTENZIONE: non aggiungere NSAllowsLocalNetworking qui dentro,
+	     altrimenti iOS ignora NSAllowsArbitraryLoads e blocca l'HTTP. -->
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsArbitraryLoads</key>
-		<true/>
-		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
