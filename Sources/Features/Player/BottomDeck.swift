@@ -7,8 +7,8 @@ struct BottomDeck: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            if player.currentSong != nil {
-                MiniPlayerPanel()
+            if player.hasMedia {
+                MiniPlayerPanel(openRadio: { tab = .radio })
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             HStack(spacing: 8) {
@@ -24,7 +24,7 @@ struct BottomDeck: View {
         .chassis(cornerRadius: 26)
         .padding(.horizontal, 10)
         .padding(.bottom, 4)
-        .animation(.spring(response: 0.4, dampingFraction: 0.85), value: player.currentSong == nil)
+        .animation(.spring(response: 0.4, dampingFraction: 0.85), value: player.hasMedia)
     }
 }
 
@@ -57,6 +57,8 @@ struct DeckKey: View {
 
 /// Mini-player dentro il modulo: tocca per aprire, scorri per cambiare brano.
 struct MiniPlayerPanel: View {
+    /// Con la radio accesa, il tocco porta alla scheda Radio (è il suo "player").
+    var openRadio: () -> Void = {}
     @Environment(PlayerController.self) private var player
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -65,33 +67,17 @@ struct MiniPlayerPanel: View {
     private let swipeThreshold: CGFloat = 60
 
     var body: some View {
-        if let song = player.currentSong {
+        if player.hasMedia {
             HStack(spacing: 12) {
                 HStack(spacing: 12) {
-                    ArtworkImage(coverArt: song.coverArt, size: 120, cornerRadius: 10)
-                        .frame(width: 46, height: 46)
-
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(song.title)
-                            .font(.doto(14, black: true))
-                            .lineLimit(1)
-                        Text(song.artist ?? "")
-                            .font(.doto(12))
-                            .foregroundStyle(Theme.textSecondary)
-                            .lineLimit(1)
-                        ProgressLEDs(progress: player.progress,
-                                     accent: player.palette.accent,
-                                     isPlaying: player.isPlaying && !reduceMotion,
-                                     pulse: { player.currentPulse() })
-                            .padding(.top, 3)
-                    }
+                    info
                     Spacer(minLength: 4)
                 }
                 .offset(x: dragOffset)
                 .opacity(Double(1 - min(abs(dragOffset) / CGFloat(220), CGFloat(0.7))))
                 .clipped()
                 .contentShape(Rectangle())
-                .onTapGesture { player.showFullPlayer = true }
+                .onTapGesture { open() }
 
                 HardKey(kind: .hot(player.palette.key), haptic: .heavy, size: 48,
                         accessibilityLabel: player.isPlaying ? "Pausa" : "Riproduci",
@@ -113,8 +99,54 @@ struct MiniPlayerPanel: View {
             )
             .gesture(swipeGesture)
             .sensoryFeedback(.impact(weight: .light), trigger: swipeCount)
-            .accessibilityAction(named: "Apri player") { player.showFullPlayer = true }
+            .accessibilityAction(named: "Apri player") { open() }
         }
+    }
+
+    /// Copertina e testi: del brano, oppure della stazione radio.
+    @ViewBuilder
+    private var info: some View {
+        if let station = player.station {
+            StationLogo(url: station.logoURL, size: 46, cornerRadius: 10)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(station.name)
+                    .font(.doto(14, black: true))
+                    .lineLimit(1)
+                Text(player.streamTitle ?? "In diretta")
+                    .font(.doto(12))
+                    .foregroundStyle(Theme.textSecondary)
+                    .lineLimit(1)
+                HStack(spacing: 5) {
+                    LED(on: player.isPlaying && !player.isBuffering, color: Theme.ledGreen, size: 5)
+                    Text(player.isBuffering ? "SINTONIZZO" : (player.isPlaying ? "IN ONDA" : "PAUSA"))
+                        .font(.doto(9, black: true))
+                        .foregroundStyle(Theme.textTertiary)
+                }
+                .padding(.top, 3)
+            }
+        } else if let song = player.currentSong {
+            ArtworkImage(coverArt: song.coverArt, size: 120, cornerRadius: 10)
+                .frame(width: 46, height: 46)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(song.title)
+                    .font(.doto(14, black: true))
+                    .lineLimit(1)
+                Text(song.artist ?? "")
+                    .font(.doto(12))
+                    .foregroundStyle(Theme.textSecondary)
+                    .lineLimit(1)
+                ProgressLEDs(progress: player.progress,
+                             accent: player.palette.accent,
+                             isPlaying: player.isPlaying && !reduceMotion,
+                             pulse: { player.currentPulse() })
+                    .padding(.top, 3)
+            }
+        }
+    }
+
+    private func open() {
+        if player.station != nil { openRadio() } else { player.showFullPlayer = true }
     }
 
     private var swipeGesture: some Gesture {
@@ -136,7 +168,7 @@ struct MiniPlayerPanel: View {
                     }
                 } else {
                     withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { dragOffset = 0 }
-                    if vertical < -30 { player.showFullPlayer = true }
+                    if vertical < -30 { open() }
                 }
             }
     }

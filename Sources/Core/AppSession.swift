@@ -26,6 +26,9 @@ final class AppSession {
     /// Il lettore musicale (unico per tutta l'app).
     let player = PlayerController()
 
+    /// I 6 preset della radio.
+    let radioPresets = RadioPresets()
+
     /// Il saluto della Home, scelto una volta a ogni apertura dell'app.
     var greeting: String?
 

@@ -38,6 +38,13 @@ final class PlayerController {
     var repeatMode: RepeatMode = .off
     var showFullPlayer = false
 
+    /// Stazione radio in onda (nil = si ascolta musica dalla libreria).
+    private(set) var station: RadioStation?
+    /// Cosa sta passando la radio adesso, se la stazione lo comunica ("Artista - Titolo").
+    private(set) var streamTitle: String?
+    /// C'è qualcosa nel lettore (brano o radio)?
+    var hasMedia: Bool { currentSong != nil || station != nil }
+
     /// Durata del crossfade in secondi (0 = spento).
     var crossfadeSeconds: Double = 6 {
         didSet { UserDefaults.standard.set(crossfadeSeconds, forKey: Keys.crossfade) }
@@ -89,6 +96,10 @@ final class PlayerController {
     @ObservationIgnored private var paletteIsEnergetic = false
     /// Ritardo da compensare tra suono e luci, per l'uscita audio attuale (in secondi).
     @ObservationIgnored private var beatOffset: Double = 0
+    /// Preset tra cui si passa con avanti/indietro quando è accesa la radio.
+    @ObservationIgnored private var radioPresets: [RadioStation] = []
+    @ObservationIgnored private let titleReader = StreamTitleReader()
+    @ObservationIgnored private var radioStart: Task<Void, Never>?
 
     init() {
         if let saved = UserDefaults.standard.object(forKey: Keys.crossfade) as? Double {
@@ -100,6 +111,10 @@ final class PlayerController {
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, policy: .longFormAudio)
         addObservers()
         configureRemoteCommands()
+        titleReader.onTitle = { [weak self] title in
+            self?.streamTitle = title
+            self?.updateNowPlaying()
+        }
         refreshBeatOffset()
     }
 
@@ -131,6 +146,7 @@ final class PlayerController {
     /// Riproduce un elenco di brani partendo da una posizione.
     func play(_ songs: [Song], startAt index: Int = 0, shuffled: Bool = false) {
         guard !songs.isEmpty else { return }
+        leaveRadio()
         originalQueue = songs
         if shuffled {
             queue = songs.shuffled()
@@ -165,6 +181,8 @@ final class PlayerController {
     }
 
     func resume() {
+        // Radio: si riparte sempre dalla diretta.
+        if station != nil { startStation(); return }
         guard currentSong != nil else { return }
         activateSession()
         if active.currentItem == nil {
@@ -180,12 +198,14 @@ final class PlayerController {
     }
 
     func next() {
+        if station != nil { stepStation(1); return }
         advance(userInitiated: true)
     }
 
     /// Brano precedente. Con il tasto: se sei oltre i 3 secondi ricomincia il brano.
     /// Con lo scorrimento (alwaysChangeTrack) passa sempre al brano prima.
     func previous(alwaysChangeTrack: Bool = false) {
+        if station != nil { stepStation(-1); return }
         guard let index = currentIndex else { return }
         if index == 0 || (!alwaysChangeTrack && currentTime > 3) {
             seek(to: 0)
@@ -203,6 +223,7 @@ final class PlayerController {
     }
 
     func seek(to seconds: Double) {
+        guard station == nil else { return }
         finishCrossfadeNow()
         let target = max(0, seconds)
         currentTime = target
@@ -291,7 +312,96 @@ final class PlayerController {
         palette = .standard
         trackAnalysis = nil
         showFullPlayer = false
+        radioStart?.cancel()
+        station = nil
+        streamTitle = nil
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+    }
+
+    // MARK: - Radio
+
+    /// Accende una stazione. La coda della musica si svuota (come in Apple Music).
+    /// presets: le stazioni tra cui passare con avanti/indietro.
+    func playRadio(_ station: RadioStation, presets: [RadioStation] = []) {
+        cancelCrossfade()
+        standby.pause()
+        standby.replaceCurrentItem(with: nil)
+        queue = []
+        originalQueue = []
+        currentIndex = nil
+        currentTime = 0
+        duration = 0
+        trackAnalysis = nil
+        analysisStatus = ""
+        showFullPlayer = false
+        if !presets.isEmpty { radioPresets = presets }
+        let changed = self.station?.id != station.id
+        self.station = station
+        if changed {
+            streamTitle = nil
+            loadStationLogo(station)
+            Task { await RadioBrowser.countClick(station) }
+        }
+        startStation()
+    }
+
+    /// Aggiorna i dati della stazione in onda (es. logo trovato dopo).
+    func refreshStation(_ updated: RadioStation) {
+        guard station?.id == updated.id else { return }
+        let logoChanged = station?.logoURL != updated.logoURL
+        station = updated
+        if logoChanged { loadStationLogo(updated) }
+    }
+
+    private func startStation() {
+        guard let station else { return }
+        radioStart?.cancel()
+        activateSession()
+        radioStart = Task {
+            let url = await RadioStreamResolver.resolve(station.streamURL)
+            guard !Task.isCancelled, self.station?.id == station.id else { return }
+            let item = AVPlayerItem(url: url)
+            self.titleReader.attach(to: item)
+            self.active.volume = 1
+            self.active.replaceCurrentItem(with: item)
+            self.active.play()
+            self.updateNowPlaying()
+        }
+    }
+
+    private func stepStation(_ direction: Int) {
+        guard let station, !radioPresets.isEmpty else { return }
+        let count = radioPresets.count
+        let index = radioPresets.firstIndex(of: station) ?? (direction > 0 ? -1 : 0)
+        let next = radioPresets[((index + direction) % count + count) % count]
+        playRadio(next)
+    }
+
+    /// Torna alla musica: spegne la radio.
+    private func leaveRadio() {
+        guard station != nil else { return }
+        radioStart?.cancel()
+        active.pause()
+        active.replaceCurrentItem(with: nil)
+        station = nil
+        streamTitle = nil
+        currentArtwork = nil
+    }
+
+    private func loadStationLogo(_ station: RadioStation) {
+        currentArtwork = nil
+        palette = .standard
+        guard let url = station.logoURL else { updateNowPlaying(); return }
+        Task {
+            let image = await ArtworkCache.shared.image(key: "radio-" + url.absoluteString, url: url)
+            guard self.station?.id == station.id, let image else { return }
+            self.currentArtwork = image
+            let palette = await Task.detached(priority: .userInitiated) {
+                AlbumPalette.make(from: image, energetic: true)
+            }.value
+            if self.station?.id == station.id { self.palette = palette }
+            self.updateNowPlaying()
+        }
     }
 
     // MARK: - Caricamento del brano
@@ -665,6 +775,20 @@ final class PlayerController {
 
     private func updateNowPlaying() {
         let infoCenter = MPNowPlayingInfoCenter.default()
+        if let station {
+            var info: [String: Any] = [
+                MPMediaItemPropertyTitle: streamTitle ?? station.name,
+                MPMediaItemPropertyArtist: station.name,
+                MPNowPlayingInfoPropertyIsLiveStream: true,
+                MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? 1.0 : 0.0,
+                MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue
+            ]
+            if let image = currentArtwork {
+                info[MPMediaItemPropertyArtwork] = Self.makeArtwork(image)
+            }
+            infoCenter.nowPlayingInfo = info
+            return
+        }
         guard let song = currentSong else {
             infoCenter.nowPlayingInfo = nil
             return
@@ -688,5 +812,30 @@ final class PlayerController {
     /// Creata fuori dal MainActor: iOS chiede l'immagine da un thread secondario.
     nonisolated private static func makeArtwork(_ image: UIImage) -> MPMediaItemArtwork {
         MPMediaItemArtwork(boundsSize: image.size) { @Sendable _ in image }
+    }
+}
+
+
+/// Legge dallo stream della radio il titolo del brano in onda (metadati "ICY").
+final class StreamTitleReader: NSObject, AVPlayerItemMetadataOutputPushDelegate {
+    var onTitle: (@MainActor (String?) -> Void)?
+
+    func attach(to item: AVPlayerItem) {
+        let output = AVPlayerItemMetadataOutput(identifiers: nil)
+        output.setDelegate(self, queue: .main)
+        item.add(output)
+    }
+
+    func metadataOutput(_ output: AVPlayerItemMetadataOutput,
+                        didOutputTimedMetadataGroups groups: [AVTimedMetadataGroup],
+                        from track: AVPlayerItemTrack?) {
+        let items = groups.flatMap(\.items)
+        guard let item = items.first(where: { $0.identifier == .icyMetadataStreamTitle })
+                ?? items.first(where: { $0.commonKey == .commonKeyTitle }) else { return }
+        Task { @MainActor [weak self] in
+            let raw = try? await item.load(.stringValue)
+            let title = raw?.trimmingCharacters(in: .whitespacesAndNewlines)
+            self?.onTitle?(title?.isEmpty == false ? title : nil)
+        }
     }
 }

@@ -60,3 +60,11 @@ Giù di corda? · Una gioia? · Giornata tosta? · Tutto a posto, capo? · Serve
 Respira. Play. · Spacca tutto · Cosa droppiamo oggi? · Alza il volume · Fuoco alle trombe · Sotto cassa! · Oggi si suda ·
 Concentriamoci. · Caffè e cassa dritta? · Vai di {artista} · Oggi {genere}? · Ancora {artista}? Ok. ·
 È da un po' che non senti {artista} · {genere} a palla? · Lunedì, eh? · Venerdì, si parte · Buongiorno, si fa per dire
+
+## Radio (fase 2, fatta)
+- Fonti: stazioni aggiunte su Navidrome ("SUL TUO SERVER") + catalogo libero Radio Browser (ricerca; a vuoto mostra le più ascoltate in Italia).
+- Le stazioni di Navidrome prendono logo e formato da Radio Browser cercando lo stesso indirizzo.
+- 6 preset salvati sul telefono: tocco = accendi, preset vuoto = cerca e riempi, pressione lunga = cambia/svuota.
+- Display: LED verde in onda, stato (SPENTO / SINTONIZZO / IN ONDA / PAUSA), formato, logo, titolo in onda (metadati ICY), scala 88–108 con l'ago sul preset.
+- Avanti/indietro (anche da schermata di blocco e cuffie) passano da un preset all'altro. Accendere la radio svuota la coda della musica.
+- Il mini-player mostra la stazione; toccandolo si apre la scheda Radio.

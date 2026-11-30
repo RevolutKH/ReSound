@@ -31,3 +31,26 @@ extension View {
         modifier(DeckClearance())
     }
 }
+
+/// Sotto l'ora e la batteria: fondo pieno e una sfumatura, così il contenuto che scorre non si sovrappone.
+private struct StatusBarShield: ViewModifier {
+    func body(content: Content) -> some View {
+        content.safeAreaInset(edge: .top, spacing: 0) {
+            Color.clear
+                .frame(height: 0)
+                .background(Theme.background.ignoresSafeArea(edges: .top))
+                .overlay(alignment: .top) {
+                    LinearGradient(colors: [Theme.background, Theme.background.opacity(0)],
+                                   startPoint: .top, endPoint: .bottom)
+                        .frame(height: 18)
+                }
+                .allowsHitTesting(false)
+        }
+    }
+}
+
+extension View {
+    func statusBarShield() -> some View {
+        modifier(StatusBarShield())
+    }
+}

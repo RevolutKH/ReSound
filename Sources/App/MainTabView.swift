@@ -80,7 +80,7 @@ struct MainTabView: View {
     private func screen(for item: AppTab) -> some View {
         switch item {
         case .library: LibraryView()
-        case .radio: ComingSoonView(title: "Radio", text: "LA SINTONIA ARRIVA CON LA FASE 2")
+        case .radio: RadioView()
         case .home: HomeView()
         case .podcast: ComingSoonView(title: "Podcast", text: "I PODCAST ARRIVANO CON LA FASE 2")
         case .search: SearchView()

@@ -14,6 +14,7 @@ struct ReSoundApp: App {
             RootView()
                 .environment(session)
                 .environment(session.player)
+                .environment(session.radioPresets)
                 .font(.doto(15))
                 .preferredColorScheme(.dark)
                 .tint(Theme.accent)
