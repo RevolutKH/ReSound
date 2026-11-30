@@ -106,6 +106,8 @@ final class PlayerController {
     @ObservationIgnored private var lastStreamTitle: Date?
     /// Ultimo salvataggio del punto raggiunto in un podcast.
     @ObservationIgnored private var lastPodcastSave: Double = 0
+    /// Attende che l'episodio sia caricato per riportarlo al punto salvato.
+    @ObservationIgnored private var resumeObservation: NSKeyValueObservation?
 
     init() {
         if let saved = UserDefaults.standard.object(forKey: Keys.crossfade) as? Double {
@@ -480,10 +482,30 @@ final class PlayerController {
         standby.replaceCurrentItem(with: nil)
         active.volume = 1
         active.replaceCurrentItem(with: item)
+        resumeObservation = nil
+        isSeeking = false
         if song.isPodcast, !PodcastProgress.shared.isListened(song.id) {
             let resumeAt = PodcastProgress.shared.position(song.id)
             if resumeAt > 15 {
-                active.seek(to: CMTime(seconds: resumeAt, preferredTimescale: 600))
+                // Il salto funziona solo quando l'episodio è pronto: si aspetta quel momento.
+                isSeeking = true
+                currentTime = resumeAt
+                resumeObservation = item.observe(\.status, options: [.initial, .new]) { @Sendable [weak self] observed, _ in
+                    let status = observed.status
+                    Task { @MainActor in
+                        guard let self, observed === self.active.currentItem else { return }
+                        switch status {
+                        case .readyToPlay:
+                            self.resumeObservation = nil
+                            self.seek(to: resumeAt)
+                        case .failed:
+                            self.resumeObservation = nil
+                            self.isSeeking = false
+                        default:
+                            break
+                        }
+                    }
+                }
             }
         }
         if autoPlay {
@@ -722,6 +744,15 @@ final class PlayerController {
         startCrossfadeIfNeeded()
     }
 
+    /// Salva subito il punto dell'episodio in ascolto (alla pausa e quando l'app va in secondo piano).
+    func savePodcastPosition() {
+        guard let song = currentSong, song.isPodcast, !isSeeking else { return }
+        let time = playbackTime()
+        let total = duration > 0 ? duration : Double(song.duration ?? 0)
+        guard time.isFinite else { return }
+        PodcastProgress.shared.update(song.id, time: time, duration: total)
+    }
+
     // MARK: - Battito per le animazioni
 
     /// Punto esatto del brano che stai ascoltando (letto a ogni fotogramma).
@@ -770,6 +801,7 @@ final class PlayerController {
                     self.isPlaying = status != .paused
                     self.isBuffering = status == .waitingToPlayAtSpecifiedRate
                     self.updateNowPlaying()
+                    if status == .paused { self.savePodcastPosition() }
                 }
             }
             statusObservations.append(observation)

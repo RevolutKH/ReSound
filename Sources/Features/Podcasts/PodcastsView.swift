@@ -291,17 +291,22 @@ struct RemoteSquareImage: View {
     @State private var image: UIImage?
 
     var body: some View {
-        ZStack {
-            LinearGradient(colors: [Theme.chassisTop, Theme.chassisBottom], startPoint: .top, endPoint: .bottom)
-            DeckIconView(icon: .podcast, color: Theme.textTertiary)
-            if let image {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFill()
-                    .transition(.opacity)
+        // Il riquadro prende la misura data da fuori; l'immagine (anche rettangolare) lo riempie senza uscire.
+        Color.clear
+            .overlay {
+                ZStack {
+                    LinearGradient(colors: [Theme.chassisTop, Theme.chassisBottom], startPoint: .top, endPoint: .bottom)
+                    DeckIconView(icon: .podcast, color: Theme.textTertiary)
+                    if let image {
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFill()
+                            .transition(.opacity)
+                    }
+                }
             }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .contentShape(Rectangle())
         .task(id: url) {
             image = nil
             guard let url else { return }
