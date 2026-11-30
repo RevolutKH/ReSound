@@ -259,7 +259,6 @@ struct PodcastDetailView: View {
             }
         }
     }
-}
 
     /// Segna come ascoltati questo episodio e tutti quelli usciti prima.
     private func markOlder(than episode: PodcastEpisode, in all: [PodcastEpisode]) {
