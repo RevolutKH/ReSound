@@ -39,7 +39,7 @@ struct QueueView: View {
                         Spacer()
                         if !player.upNext.isEmpty {
                             Button("Svuota") { player.clearUpNext() }
-                                .font(.footnote.weight(.semibold))
+                                .font(.doto(13, black: true))
                                 .foregroundStyle(Theme.accent)
                                 .textCase(nil)
                         }

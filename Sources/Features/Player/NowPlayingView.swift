@@ -1,286 +1,553 @@
 import SwiftUI
 import AVKit
-import MediaPlayer
 
-/// Player a schermo intero.
+/// Player a schermo intero, stile «Hardware vivo».
 struct NowPlayingView: View {
     @Environment(PlayerController.self) private var player
     @Environment(AppSession.self) private var session
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    @State private var tint: Color = Theme.purple
+    @State private var volume = VolumeController()
+    @State private var volumeOpen = false
+    @State private var volumePinned = false
+    @State private var closeTask: Task<Void, Never>?
+
+    @State private var scrubFraction: Double?
+    @State private var playlistOpen = false
     @State private var showQueue = false
-    @State private var scrubTime: Double?
+    @State private var showLyrics = false
+    @State private var showCreatePlaylist = false
+    @State private var newPlaylistName = ""
+    @State private var showAddToPlaylist = false
+    @State private var toast: String?
+
+    private let artSize: CGFloat = 260
+    private let spring = Animation.spring(response: 0.42, dampingFraction: 0.74)
+
+    private var bpm: Double { BeatClock.effectiveBPM(player.currentSong?.bpm) }
+    private var accent: Color { player.palette.accent }
 
     var body: some View {
         ZStack {
-            background
+            LiveBackground(palette: player.palette, bpm: bpm, isPlaying: player.isPlaying)
+
+            HiddenVolumeView(controller: volume)
+                .frame(width: 1, height: 1)
 
             if let song = player.currentSong {
-                VStack(spacing: 0) {
-                    topBar
-                        .padding(.top, 14)
-
-                    Spacer(minLength: 16)
-
-                    ArtworkImage(coverArt: song.coverArt, size: 800, cornerRadius: 16) { image in
-                        if let color = ArtworkColors.backgroundColor(from: image) {
-                            withAnimation(.easeInOut(duration: 0.8)) { tint = color }
-                        }
-                    }
-                    .padding(.horizontal, player.isPlaying ? 28 : 64)
-                    .shadow(color: .black.opacity(player.isPlaying ? 0.5 : 0.25),
-                            radius: player.isPlaying ? 30 : 12, y: 14)
-                    .animation(.spring(response: 0.5, dampingFraction: 0.7), value: player.isPlaying)
-                    .gesture(swipeGesture)
-
-                    Spacer(minLength: 24)
-
-                    titleRow(song)
-                        .padding(.horizontal, 28)
-
-                    progressSection
-                        .padding(.horizontal, 28)
-                        .padding(.top, 22)
-
-                    controls
-                        .padding(.horizontal, 28)
-                        .padding(.top, 18)
-
-                    volumeRow
-                        .padding(.horizontal, 28)
-                        .padding(.top, 24)
-
-                    bottomRow
-                        .padding(.horizontal, 40)
-                        .padding(.top, 18)
-                        .padding(.bottom, 12)
-                }
+                content(song)
             } else {
                 EmptyStateView(icon: "music.note", text: "Niente in riproduzione")
             }
+
+            if let toast {
+                VStack {
+                    Text(toast)
+                        .font(.doto(14, black: true))
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        .recessed(cornerRadius: 14)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                    Spacer()
+                }
+                .padding(.top, 8)
+            }
         }
+        .font(.doto(15))
+        .foregroundStyle(Theme.ink)
         .sheet(isPresented: $showQueue) {
             QueueView()
                 .presentationDetents([.medium, .large])
                 .presentationBackground(.ultraThinMaterial)
         }
+        .sheet(isPresented: $showLyrics) {
+            LyricsPlaceholderView()
+                .presentationDetents([.medium])
+        }
+        .sheet(isPresented: $showAddToPlaylist) {
+            if let song = player.currentSong {
+                AddToPlaylistSheet(song: song) { name in
+                    showToast("AGGIUNTO A \(name.uppercased())")
+                }
+                .presentationDetents([.medium, .large])
+            }
+        }
+        .alert("Nuova playlist", isPresented: $showCreatePlaylist) {
+            TextField("Nome", text: $newPlaylistName)
+            Button("Crea") { createPlaylist() }
+            Button("Annulla", role: .cancel) { newPlaylistName = "" }
+        } message: {
+            Text("Conterrà il brano in ascolto.")
+        }
         .onChange(of: player.currentSong == nil) { _, isEmpty in
             if isEmpty { dismiss() }
         }
+        .onChange(of: volume.externalChanges) { _, _ in
+            // Tasti fisici dell'iPhone: appare la rotella al posto della bolla di iOS.
+            openVolume(pinned: false)
+        }
     }
 
-    // MARK: - Parti
+    // MARK: - Struttura
 
-    private var background: some View {
-        LinearGradient(colors: [tint, tint.opacity(0.55), Theme.background],
-                       startPoint: .top, endPoint: .bottom)
-            .ignoresSafeArea()
-            .animation(.easeInOut(duration: 0.8), value: tint)
+    private func content(_ song: Song) -> some View {
+        VStack(spacing: 16) {
+            topBar
+            artwork(song)
+            titleRow(song)
+                .zIndex(2)
+            display(song)
+            controls
+            Spacer(minLength: 0)
+            bottomRow
+        }
+        .padding(.horizontal, 22)
+        .padding(.top, 14)
+        .padding(.bottom, 8)
     }
 
     private var topBar: some View {
         HStack {
-            Button { dismiss() } label: {
-                Image(systemName: "chevron.down")
-                    .font(.title3.weight(.semibold))
-                    .frame(width: 44, height: 44)
+            HardKey(accessibilityLabel: "Chiudi player", action: { dismiss() }) {
+                GlyphView(glyph: .close, size: 18)
             }
             Spacer()
-            Capsule()
-                .fill(.white.opacity(0.35))
-                .frame(width: 40, height: 5)
+            HStack(spacing: 8) {
+                BeatLED(bpm: bpm, isPlaying: player.isPlaying, color: accent)
+                Text(player.isPlaying ? "LIVE" : "PAUSA")
+                    .font(.doto(13, black: true))
+                    .tracking(2)
+            }
             Spacer()
-            Button { showQueue = true } label: {
-                Image(systemName: "list.bullet")
-                    .font(.title3.weight(.semibold))
-                    .frame(width: 44, height: 44)
+            HardKey(accessibilityLabel: "Coda", action: { showQueue = true }) {
+                GlyphView(glyph: .list, size: 20)
             }
         }
-        .foregroundStyle(.white)
-        .padding(.horizontal, 16)
+    }
+
+    private func artwork(_ song: Song) -> some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !player.isPlaying || reduceMotion)) { timeline in
+            let beat = BeatClock.pulse(at: timeline.date.timeIntervalSinceReferenceDate, bpm: bpm)
+            let amp = bpm >= 115 ? 0.04 : 0.018
+            ArtworkImage(coverArt: song.coverArt, size: 800, cornerRadius: 24)
+                .frame(width: artSize, height: artSize)
+                .scaleEffect(player.isPlaying ? 1 + beat * amp : 0.92)
+        }
+        .shadow(color: player.palette.key.glow.opacity(0.45), radius: 30, y: 16)
+        .offset(x: volumeOpen ? -40 : 0)
+        .frame(maxWidth: .infinity)
+        .animation(spring, value: volumeOpen)
+        .animation(spring, value: player.isPlaying)
+        .contentShape(Rectangle())
+        .gesture(
+            DragGesture(minimumDistance: 30).onEnded { value in
+                guard abs(value.translation.width) > abs(value.translation.height) else { return }
+                if value.translation.width < -60 { Haptics.play(.medium); player.next() }
+                if value.translation.width > 60 { Haptics.play(.medium); player.previous(alwaysChangeTrack: true) }
+            }
+        )
     }
 
     private func titleRow(_ song: Song) -> some View {
-        let starred = session.isStarred(id: song.id, initial: song.starred)
-        return HStack(alignment: .center, spacing: 12) {
+        HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(song.title)
-                    .font(.title3.weight(.bold))
-                    .foregroundStyle(.white)
+                    .font(.doto(24, black: true))
                     .lineLimit(1)
                 Text(song.artist ?? "")
-                    .font(.body)
-                    .foregroundStyle(.white.opacity(0.7))
+                    .font(.doto(15))
+                    .foregroundStyle(Theme.textSecondary)
                     .lineLimit(1)
             }
-            Spacer()
-            Button {
-                session.toggleStar(song: song)
-            } label: {
-                Image(systemName: starred ? "heart.fill" : "heart")
-                    .font(.title2)
-                    .foregroundStyle(starred ? Theme.accent : .white.opacity(0.8))
-                    .symbolEffect(.bounce, value: starred)
-                    .frame(width: 44, height: 44)
-            }
+            Spacer(minLength: 8)
+            volumeKey
         }
     }
 
-    private var progressSection: some View {
-        let shownTime = scrubTime ?? player.currentTime
-        let fraction = player.duration > 0 ? min(max(shownTime / player.duration, 0), 1) : 0
-        return VStack(spacing: 6) {
-            ScrubBar(value: fraction) { newFraction in
-                scrubTime = newFraction * player.duration
-            } onEnded: { newFraction in
-                player.seek(to: newFraction * player.duration)
-                scrubTime = nil
+    // MARK: - Volume: il tasto si allunga e diventa la rotella
+
+    private var volumeKey: some View {
+        Color.clear
+            .frame(width: 56, height: 56)
+            .overlay(alignment: .bottom) {
+                ZStack(alignment: .bottom) {
+                    if volumeOpen {
+                        VolumeWheel(volume: volume, accent: accent,
+                                    onInteract: { scheduleClose() },
+                                    onClose: { closeVolume() })
+                            .transition(.opacity)
+                    } else {
+                        HardKey(accessibilityLabel: "Volume", action: { openVolume(pinned: false) }) {
+                            GlyphView(glyph: .speaker, size: 22)
+                        }
+                        .simultaneousGesture(
+                            LongPressGesture(minimumDuration: 0.5).onEnded { _ in openVolume(pinned: true) }
+                        )
+                        .transition(.opacity)
+                    }
+                }
+                .frame(width: 56, height: volumeOpen ? artSize + 72 : 56, alignment: .bottom)
+            }
+    }
+
+    private func openVolume(pinned: Bool) {
+        if pinned {
+            volumePinned = true
+            Haptics.play(.heavy)
+        }
+        withAnimation(spring) { volumeOpen = true }
+        scheduleClose()
+    }
+
+    private func scheduleClose() {
+        closeTask?.cancel()
+        guard !volumePinned else { return }
+        closeTask = Task {
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled else { return }
+            withAnimation(spring) { volumeOpen = false }
+        }
+    }
+
+    private func closeVolume() {
+        closeTask?.cancel()
+        volumePinned = false
+        withAnimation(spring) { volumeOpen = false }
+    }
+
+    // MARK: - Display
+
+    private func display(_ song: Song) -> some View {
+        let duration = max(player.duration, 1)
+        let fraction = scrubFraction ?? player.progress
+        let shown = fraction * player.duration
+        return VStack(spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(Format.time(Int(shown)))
+                    .font(.doto(34, black: true))
+                    .foregroundStyle(accent)
+                    .shadow(color: accent.opacity(0.8), radius: 8)
+                Spacer()
+                if player.isBuffering {
+                    ProgressView().controlSize(.mini).tint(accent)
+                }
+                Text("-" + Format.time(Int(max(player.duration - shown, 0))))
+                    .font(.doto(16, black: true))
+                    .foregroundStyle(Theme.textTertiary)
+            }
+
+            TickScrubBar(fraction: fraction, accent: accent, isDragging: scrubFraction != nil) { value in
+                scrubFraction = value
+            } onEnded: { value in
+                player.seek(to: value * duration)
+                scrubFraction = nil
             }
 
             HStack {
-                Text(Format.time(Int(shownTime)))
+                Text(song.bpm.map { "\($0) BPM" } ?? "— BPM")
                 Spacer()
-                if player.isBuffering {
-                    ProgressView().controlSize(.mini).tint(.white)
-                }
-                Spacer()
-                Text("-" + Format.time(Int(max(player.duration - shownTime, 0))))
+                Text(song.qualityLabel)
             }
-            .font(.caption.monospacedDigit())
-            .foregroundStyle(.white.opacity(0.6))
+            .font(.doto(12, black: true))
+            .foregroundStyle(Theme.textSecondary)
         }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .recessed(cornerRadius: 20)
     }
+
+    // MARK: - Tasti
 
     private var controls: some View {
-        HStack {
-            Button { player.toggleShuffle() } label: {
-                Image(systemName: "shuffle")
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(player.shuffle ? Theme.accent : .white.opacity(0.7))
-                    .frame(width: 44, height: 44)
+        HStack(spacing: 0) {
+            HardKey(accessibilityLabel: player.shuffle ? "Casuale attivo" : "Casuale", action: { player.toggleShuffle() }) {
+                VStack(spacing: 5) {
+                    Text("RANDOM").font(.doto(10, black: true))
+                    LED(on: player.shuffle, color: accent)
+                }
             }
-
-            Spacer()
-
-            Button { player.previous() } label: {
-                Image(systemName: "backward.fill")
-                    .font(.system(size: 30))
-                    .frame(width: 60, height: 60)
+            Spacer(minLength: 4)
+            HardKey(haptic: .medium, accessibilityLabel: "Precedente", action: { player.previous() }) {
+                GlyphView(glyph: .previous, size: 24)
             }
-
-            Spacer()
-
-            Button { player.togglePlayPause() } label: {
-                Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: 34))
-                    .contentTransition(.symbolEffect(.replace))
-                    .frame(width: 78, height: 78)
-                    .background(Circle().fill(.white.opacity(0.15)))
+            Spacer(minLength: 4)
+            HardKey(kind: .hot(player.palette.key), haptic: .heavy,
+                    accessibilityLabel: player.isPlaying ? "Pausa" : "Riproduci",
+                    action: { player.togglePlayPause() }) {
+                GlyphView(glyph: player.isPlaying ? .pause : .play, size: 24)
             }
-
-            Spacer()
-
-            Button { player.next() } label: {
-                Image(systemName: "forward.fill")
-                    .font(.system(size: 30))
-                    .frame(width: 60, height: 60)
+            Spacer(minLength: 4)
+            HardKey(haptic: .medium, accessibilityLabel: "Successivo", action: { player.next() }) {
+                GlyphView(glyph: .next, size: 24)
             }
-
-            Spacer()
-
-            Button { player.cycleRepeat() } label: {
-                Image(systemName: player.repeatMode.icon)
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(player.repeatMode == .off ? .white.opacity(0.7) : Theme.accent)
-                    .frame(width: 44, height: 44)
+            Spacer(minLength: 4)
+            HardKey(accessibilityLabel: repeatLabel, action: { player.cycleRepeat() }) {
+                VStack(spacing: 5) {
+                    Text("REPEAT").font(.doto(10, black: true))
+                    HStack(spacing: 4) {
+                        LED(on: player.repeatMode != .off, color: accent)
+                        LED(on: player.repeatMode == .all, color: accent)
+                    }
+                }
             }
         }
-        .foregroundStyle(.white)
-        .buttonStyle(PressableStyle())
+        .padding(12)
+        .background(
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                .fill(Color.black.opacity(0.38).shadow(.inner(color: .black.opacity(0.6), radius: 8, y: 2)))
+        )
     }
 
-    private var volumeRow: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "speaker.fill")
-            SystemVolumeSlider()
-                .frame(height: 34)
-            Image(systemName: "speaker.wave.3.fill")
+    private var repeatLabel: String {
+        switch player.repeatMode {
+        case .off: return "Ripeti: spento"
+        case .one: return "Ripeti: brano"
+        case .all: return "Ripeti: album o playlist"
         }
-        .font(.caption)
-        .foregroundStyle(.white.opacity(0.6))
     }
 
     private var bottomRow: some View {
-        HStack {
-            AirPlayButton()
-                .frame(width: 44, height: 44)
-            Spacer()
-            Button { showQueue = true } label: {
-                Image(systemName: "list.bullet")
-                    .font(.title3)
-                    .foregroundStyle(.white.opacity(0.8))
-                    .frame(width: 44, height: 44)
+        HStack(spacing: 10) {
+            ZStack {
+                HardKey(accessibilityLabel: "Uscita audio", action: {}) {
+                    PixelIcon(rects: PixelArt.airplay)
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+                AirPlayPicker()
+                    .frame(width: 56, height: 56)
+            }
+            .frame(width: 56, height: 56)
+
+            if playlistOpen {
+                HardKey(accessibilityLabel: "Crea playlist", action: {
+                    newPlaylistName = ""
+                    showCreatePlaylist = true
+                }) {
+                    PixelIcon(rects: PixelArt.createPlaylist)
+                }
+                .transition(.scale(scale: 0.2).combined(with: .opacity))
+            }
+
+            HardKey(accessibilityLabel: playlistOpen ? "Chiudi opzioni playlist" : "Playlist", action: {
+                withAnimation(spring) { playlistOpen.toggle() }
+            }) {
+                VStack(spacing: 4) {
+                    PixelIcon(rects: PixelArt.playlist, size: 20)
+                    LED(on: playlistOpen, color: accent)
+                }
+            }
+
+            if playlistOpen {
+                HardKey(accessibilityLabel: "Aggiungi a playlist", action: { showAddToPlaylist = true }) {
+                    PixelIcon(rects: PixelArt.addToPlaylist)
+                }
+                .transition(.scale(scale: 0.2).combined(with: .opacity))
+            }
+
+            HardKey(accessibilityLabel: "Testo del brano", action: { showLyrics = true }) {
+                PixelIcon(rects: PixelArt.lyrics)
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    // MARK: - Azioni playlist
+
+    private func createPlaylist() {
+        let name = newPlaylistName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, let song = player.currentSong, let client = session.client else { return }
+        Task {
+            do {
+                try await client.createPlaylist(name: name, songIds: [song.id])
+                showToast("PLAYLIST CREATA")
+            } catch {
+                showToast("ERRORE: \(error.localizedDescription)")
             }
         }
     }
 
-    /// Scorri a sinistra/destra sulla copertina per cambiare brano.
-    private var swipeGesture: some Gesture {
-        DragGesture(minimumDistance: 30).onEnded { value in
-            guard abs(value.translation.width) > abs(value.translation.height) else { return }
-            if value.translation.width < -60 { player.next() }
-            if value.translation.width > 60 { player.previous(alwaysChangeTrack: true) }
+    private func showToast(_ text: String) {
+        withAnimation(.spring(duration: 0.3)) { toast = text }
+        Task {
+            try? await Task.sleep(for: .seconds(2.2))
+            withAnimation(.easeOut(duration: 0.3)) { if toast == text { toast = nil } }
         }
     }
 }
 
-// MARK: - Barra di avanzamento trascinabile
+// MARK: - LED che pulsa a tempo
 
-struct ScrubBar: View {
-    let value: Double
-    let onChanged: (Double) -> Void
-    let onEnded: (Double) -> Void
+struct BeatLED: View {
+    var bpm: Double
+    var isPlaying: Bool
+    var color: Color
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    @State private var isDragging = false
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !isPlaying || reduceMotion)) { timeline in
+            let beat = isPlaying ? BeatClock.pulse(at: timeline.date.timeIntervalSinceReferenceDate, bpm: bpm) : 0
+            Circle()
+                .fill(color)
+                .frame(width: 8, height: 8)
+                .opacity(0.35 + 0.65 * beat)
+                .shadow(color: color, radius: 3 + 5 * beat)
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+// MARK: - Barra di avanzamento a tacche
+
+struct TickScrubBar: View {
+    var fraction: Double
+    var accent: Color
+    var isDragging: Bool
+    var onChanged: (Double) -> Void
+    var onEnded: (Double) -> Void
+
+    @State private var lastTick = -1
 
     var body: some View {
         GeometryReader { geo in
             let width = max(geo.size.width, 1)
-            ZStack(alignment: .leading) {
-                Capsule().fill(.white.opacity(0.25))
-                Capsule().fill(.white)
-                    .frame(width: width * value)
+            Canvas { context, size in
+                let step: CGFloat = 9
+                let count = Int(size.width / step)
+                for i in 0...count {
+                    let x = CGFloat(i) * step
+                    let major = i % 5 == 0
+                    let tall: CGFloat = isDragging ? (major ? size.height : size.height * 0.72) : size.height * 0.55
+                    let y = (size.height - tall) / 2
+                    let played = Double(x / size.width) <= fraction
+                    context.fill(Path(CGRect(x: x, y: y, width: 2, height: tall)),
+                                 with: .color(played ? accent : Theme.ink.opacity(0.28)))
+                }
+                let thumbX = size.width * CGFloat(fraction)
+                context.fill(Path(roundedRect: CGRect(x: thumbX - 2, y: 0, width: 4, height: size.height), cornerRadius: 2),
+                             with: .color(.white))
             }
-            .frame(height: isDragging ? 10 : 6)
-            .frame(maxHeight: .infinity)
             .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { drag in
-                        if !isDragging {
-                            withAnimation(.spring(duration: 0.2)) { isDragging = true }
+                        let value = min(max(drag.location.x / width, 0), 1)
+                        let tick = Int(value * width / 9)
+                        if tick != lastTick {
+                            lastTick = tick
+                            Haptics.play(.tick)
                         }
-                        onChanged(min(max(drag.location.x / width, 0), 1))
+                        onChanged(Double(value))
                     }
                     .onEnded { drag in
-                        onEnded(min(max(drag.location.x / width, 0), 1))
-                        withAnimation(.spring(duration: 0.2)) { isDragging = false }
+                        onEnded(Double(min(max(drag.location.x / width, 0), 1)))
+                        lastTick = -1
                     }
             )
         }
-        .frame(height: 26)
+        .frame(height: isDragging ? 40 : 26)
+        .animation(.spring(response: 0.25, dampingFraction: 0.8), value: isDragging)
+        .accessibilityElement()
+        .accessibilityLabel("Avanzamento del brano")
+        .accessibilityValue("\(Int(fraction * 100)) per cento")
+    }
+}
+
+// MARK: - Rotella del volume
+
+struct VolumeWheel: View {
+    let volume: VolumeController
+    let accent: Color
+    let onInteract: () -> Void
+    let onClose: () -> Void
+
+    @State private var lastTick = -1
+
+    private var percent: Int { Int((volume.volume * 100).rounded()) }
+
+    var body: some View {
+        VStack(spacing: 8) {
+            Text("\(percent)")
+                .font(.doto(18, black: true))
+                .foregroundStyle(accent)
+                .shadow(color: accent, radius: 6)
+
+            GeometryReader { geo in
+                let height = max(geo.size.height, 1)
+                Canvas { context, size in
+                    let step: CGFloat = 9
+                    let count = Int((size.height - 8) / step)
+                    let fill = CGFloat(volume.volume)
+                    for i in 0...max(count, 0) {
+                        let y = size.height - 4 - CGFloat(i) * step
+                        let filled = CGFloat(i) / CGFloat(max(count, 1)) <= fill
+                        context.fill(Path(CGRect(x: 9, y: y - 1, width: size.width - 18, height: 2)),
+                                     with: .color(filled ? accent : Theme.ink.opacity(0.28)))
+                    }
+                    let thumbY = size.height - 4 - fill * CGFloat(count) * step
+                    context.fill(Path(roundedRect: CGRect(x: 3, y: thumbY - 2, width: size.width - 6, height: 4), cornerRadius: 2),
+                                 with: .color(.white))
+                }
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { drag in
+                            let value = 1 - min(max(drag.location.y / height, 0), 1)
+                            volume.set(Float(value))
+                            let tick = Int(value * 30)
+                            if tick != lastTick {
+                                lastTick = tick
+                                Haptics.play(.tick)
+                            }
+                            onInteract()
+                        }
+                        .onEnded { _ in onInteract() }
+                )
+            }
+            .padding(.vertical, 6)
+            .recessed(cornerRadius: 12)
+            .padding(.horizontal, 6)
+
+            Button(action: onClose) {
+                GlyphView(glyph: .speaker, size: 18)
+                    .frame(width: 44, height: 30)
+            }
+            .accessibilityLabel("Chiudi volume")
+        }
+        .padding(.vertical, 12)
+        .foregroundStyle(Theme.ink)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background {
+            ZStack {
+                RoundedRectangle(cornerRadius: 17, style: .continuous).fill(Theme.keyEdge).offset(y: 5)
+                RoundedRectangle(cornerRadius: 17, style: .continuous)
+                    .fill(LinearGradient(colors: [Theme.chassisTop, Theme.chassisBottom], startPoint: .top, endPoint: .bottom))
+            }
+            .shadow(color: .black.opacity(0.45), radius: 9, y: 8)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Volume")
+        .accessibilityValue("\(percent) per cento")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: volume.set(volume.volume + 0.0625)
+            case .decrement: volume.set(volume.volume - 0.0625)
+            @unknown default: break
+            }
+            onInteract()
+        }
     }
 }
 
 // MARK: - Componenti di sistema
 
-/// Pulsante AirPlay / uscita audio.
-struct AirPlayButton: UIViewRepresentable {
+/// Selettore AirPlay invisibile, sovrapposto al nostro tasto.
+struct AirPlayPicker: UIViewRepresentable {
     func makeUIView(context: Context) -> AVRoutePickerView {
         let view = AVRoutePickerView()
-        view.tintColor = UIColor.white.withAlphaComponent(0.8)
-        view.activeTintColor = UIColor(Theme.accent)
+        view.tintColor = .clear
+        view.activeTintColor = .clear
         view.prioritizesVideoDevices = false
         return view
     }
@@ -288,13 +555,93 @@ struct AirPlayButton: UIViewRepresentable {
     func updateUIView(_ uiView: AVRoutePickerView, context: Context) {}
 }
 
-/// Volume del sistema (quello dei tasti laterali).
-struct SystemVolumeSlider: UIViewRepresentable {
-    func makeUIView(context: Context) -> MPVolumeView {
-        let view = MPVolumeView(frame: .zero)
-        view.tintColor = .white
-        return view
+struct LyricsPlaceholderView: View {
+    var body: some View {
+        VStack(spacing: 14) {
+            PixelIcon(rects: PixelArt.lyrics, size: 40)
+            Text("TESTI IN ARRIVO")
+                .font(.doto(18, black: true))
+            Text("I testi sincronizzati arrivano con la Fase 3.")
+                .font(.doto(14))
+                .foregroundStyle(Theme.textSecondary)
+        }
+        .foregroundStyle(Theme.ink)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.background.ignoresSafeArea())
+    }
+}
+
+/// Elenco delle playlist per aggiungere il brano in ascolto.
+struct AddToPlaylistSheet: View {
+    @Environment(AppSession.self) private var session
+    @Environment(\.dismiss) private var dismiss
+
+    let song: Song
+    let onAdded: (String) -> Void
+
+    @State private var playlists: [Playlist] = []
+    @State private var isLoading = true
+    @State private var errorMessage: String?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if let errorMessage {
+                    ErrorBanner(message: errorMessage)
+                        .listRowBackground(Color.clear)
+                }
+                ForEach(playlists) { playlist in
+                    Button {
+                        add(to: playlist)
+                    } label: {
+                        HStack(spacing: 12) {
+                            ArtworkImage(coverArt: playlist.coverArt, size: 120, cornerRadius: 8)
+                                .frame(width: 44, height: 44)
+                            Text(playlist.name)
+                                .font(.doto(16, black: true))
+                                .foregroundStyle(Theme.ink)
+                            Spacer()
+                        }
+                    }
+                    .listRowBackground(Color.clear)
+                }
+            }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .background(Theme.background.ignoresSafeArea())
+            .overlay { if isLoading { ProgressView().tint(.white) } }
+            .navigationTitle("Aggiungi a playlist")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Chiudi") { dismiss() }
+                }
+            }
+            .task { await load() }
+        }
     }
 
-    func updateUIView(_ uiView: MPVolumeView, context: Context) {}
+    private func load() async {
+        guard let client = session.client else { return }
+        do {
+            playlists = try await client.playlists()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+        isLoading = false
+    }
+
+    private func add(to playlist: Playlist) {
+        guard let client = session.client else { return }
+        Task {
+            do {
+                try await client.addToPlaylist(playlistId: playlist.id, songIds: [song.id])
+                Haptics.play(.click)
+                onAdded(playlist.name)
+                dismiss()
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
 }

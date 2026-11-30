@@ -4,11 +4,16 @@ import SwiftUI
 struct ReSoundApp: App {
     @State private var session = AppSession()
 
+    init() {
+        AppearanceSetup.apply()
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environment(session)
                 .environment(session.player)
+                .font(.doto(15))
                 .preferredColorScheme(.dark)
                 .tint(Theme.accent)
                 .task {

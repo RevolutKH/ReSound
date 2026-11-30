@@ -40,6 +40,13 @@
 		<string>audio</string>
 	</array>
 
+	<!-- Font a puntini Doto (OFL) -->
+	<key>UIAppFonts</key>
+	<array>
+		<string>Doto-Bold.ttf</string>
+		<string>Doto-Black.ttf</string>
+	</array>
+
 	<key>UILaunchScreen</key>
 	<dict>
 		<key>UIColorName</key>

@@ -58,10 +58,16 @@ struct Song: Decodable, Identifiable, Hashable {
     let suffix: String?
     let bitRate: Int?
     let starred: String?
+    let bpm: Int?
+    let bitDepth: Int?
+    let samplingRate: Int?
+    let playCount: Int?
+    let genre: String?
 
     enum CodingKeys: String, CodingKey {
         case id, title, album, albumId, artist, artistId, track, discNumber
         case year, duration, coverArt, suffix, bitRate, starred
+        case bpm, bitDepth, samplingRate, playCount, genre
     }
 
     init(from decoder: Decoder) throws {
@@ -80,6 +86,23 @@ struct Song: Decodable, Identifiable, Hashable {
         suffix = try c.decodeIfPresent(String.self, forKey: .suffix)
         bitRate = try c.decodeIfPresent(Int.self, forKey: .bitRate)
         starred = try c.decodeIfPresent(String.self, forKey: .starred)
+        bpm = try? c.decodeIfPresent(Int.self, forKey: .bpm)
+        bitDepth = try? c.decodeIfPresent(Int.self, forKey: .bitDepth)
+        samplingRate = try? c.decodeIfPresent(Int.self, forKey: .samplingRate)
+        playCount = try? c.decodeIfPresent(Int.self, forKey: .playCount)
+        genre = try? c.decodeIfPresent(String.self, forKey: .genre)
+    }
+
+    /// Qualità del file, es. "FLAC 24·96" oppure "MP3 320".
+    var qualityLabel: String {
+        let format = (suffix ?? "").uppercased()
+        if let depth = bitDepth, depth > 0, let rate = samplingRate, rate > 0 {
+            let khz = Double(rate) / 1000
+            let khzText = khz == khz.rounded() ? String(Int(khz)) : String(format: "%.1f", khz)
+            return "\(format) \(depth)·\(khzText)"
+        }
+        if let bitRate, bitRate > 0 { return "\(format) \(bitRate)" }
+        return format
     }
 
     static func == (lhs: Song, rhs: Song) -> Bool { lhs.id == rhs.id }
@@ -251,4 +274,18 @@ struct RandomSongsResponse: SubsonicBody {
 struct EmptyResponse: SubsonicBody {
     let status: String
     let error: SubsonicAPIError?
+}
+
+struct SimilarSongs2Response: SubsonicBody {
+    struct Container: Decodable { let song: [Song]? }
+    let status: String
+    let error: SubsonicAPIError?
+    let similarSongs2: Container?
+}
+
+struct TopSongsResponse: SubsonicBody {
+    struct Container: Decodable { let song: [Song]? }
+    let status: String
+    let error: SubsonicAPIError?
+    let topSongs: Container?
 }

@@ -60,7 +60,7 @@ struct SearchView: View {
         if !artists.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Artisti")
-                    .font(.title3.weight(.bold))
+                    .font(.doto(20, black: true))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 20)
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -71,7 +71,7 @@ struct SearchView: View {
                                     ArtworkImage(coverArt: artist.coverArt, size: 300, cornerRadius: 50)
                                         .frame(width: 100, height: 100)
                                     Text(artist.name)
-                                        .font(.caption.weight(.semibold))
+                                        .font(.doto(12, black: true))
                                         .foregroundStyle(.white)
                                         .lineLimit(2)
                                         .multilineTextAlignment(.center)
@@ -93,7 +93,7 @@ struct SearchView: View {
         if !songs.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Brani")
-                    .font(.title3.weight(.bold))
+                    .font(.doto(20, black: true))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 20)
                     .padding(.bottom, 6)

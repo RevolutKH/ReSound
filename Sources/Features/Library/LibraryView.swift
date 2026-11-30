@@ -27,7 +27,7 @@ struct LibraryView: View {
         } label: {
             Label {
                 Text(title)
-                    .font(.title3)
+                    .font(.doto(20, black: true))
                     .foregroundStyle(.white)
             } icon: {
                 Image(systemName: icon)
@@ -120,14 +120,14 @@ struct ArtistDetailView: View {
                         .padding(.top, 12)
 
                     Text(shown.name)
-                        .font(.title.weight(.bold))
+                        .font(.doto(28, black: true))
                         .foregroundStyle(.white)
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 24)
 
                     if !albums.isEmpty {
                         Text(albums.count == 1 ? "1 album" : "\(albums.count) album")
-                            .font(.footnote)
+                            .font(.doto(13))
                             .foregroundStyle(Theme.textSecondary)
                     }
                 }
@@ -141,7 +141,7 @@ struct ArtistDetailView: View {
                         session.toggleStar(artist: shown)
                     } label: {
                         Image(systemName: starred ? "heart.fill" : "heart")
-                            .font(.title3)
+                            .font(.doto(20, black: true))
                             .foregroundStyle(Theme.accent)
                             .frame(width: 50, height: 50)
                             .background(RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -386,7 +386,7 @@ struct PlaylistsView: View {
                                 .foregroundStyle(.white)
                                 .lineLimit(1)
                             Text(playlistSubtitle(playlist))
-                                .font(.caption)
+                                .font(.doto(12))
                                 .foregroundStyle(Theme.textSecondary)
                         }
                     }
@@ -446,13 +446,13 @@ struct PlaylistDetailView: View {
                     .shadow(color: .black.opacity(0.5), radius: 20, y: 10)
 
                     Text(playlist.name)
-                        .font(.title2.weight(.bold))
+                        .font(.doto(23, black: true))
                         .foregroundStyle(.white)
                         .multilineTextAlignment(.center)
 
                     if let comment = (full ?? playlist).comment, !comment.isEmpty {
                         Text(comment)
-                            .font(.footnote)
+                            .font(.doto(13))
                             .foregroundStyle(Theme.textSecondary)
                             .multilineTextAlignment(.center)
                     }

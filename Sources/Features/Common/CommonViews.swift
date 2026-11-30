@@ -39,11 +39,11 @@ struct SongRow: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(song.title)
-                    .font(.body)
+                    .font(.doto(16))
                     .foregroundStyle(isCurrent ? Theme.accent : .white)
                     .lineLimit(1)
                 Text(subtitle)
-                    .font(.caption)
+                    .font(.doto(12))
                     .foregroundStyle(Theme.textSecondary)
                     .lineLimit(1)
             }
@@ -54,7 +54,7 @@ struct SongRow: View {
                 NowPlayingIndicator()
             } else {
                 Text(Format.time(song.duration))
-                    .font(.caption.monospacedDigit())
+                    .font(.doto(12))
                     .foregroundStyle(Theme.textTertiary)
             }
         }
@@ -101,7 +101,7 @@ struct NowPlayingIndicator: View {
 
     var body: some View {
         Image(systemName: "waveform")
-            .font(.subheadline.weight(.semibold))
+            .font(.doto(15, black: true))
             .foregroundStyle(Theme.accent)
             .symbolEffect(.variableColor.iterative, isActive: player.isPlaying)
             .frame(width: 26)
@@ -119,11 +119,11 @@ struct AlbumGridCard: View {
             ArtworkImage(coverArt: album.coverArt, size: 400, cornerRadius: 10)
                 .shadow(color: .black.opacity(0.35), radius: 8, y: 4)
             Text(album.name)
-                .font(.subheadline.weight(.semibold))
+                .font(.doto(15, black: true))
                 .foregroundStyle(.white)
                 .lineLimit(1)
             Text(album.artist ?? "")
-                .font(.caption)
+                .font(.doto(12))
                 .foregroundStyle(Theme.textSecondary)
                 .lineLimit(1)
         }
@@ -143,7 +143,7 @@ struct ArtistRow: View {
                     .lineLimit(1)
                 if let count = artist.albumCount {
                     Text(count == 1 ? "1 album" : "\(count) album")
-                        .font(.caption)
+                        .font(.doto(12))
                         .foregroundStyle(Theme.textSecondary)
                 }
             }
@@ -185,7 +185,7 @@ struct EmptyStateView: View {
                 .font(.system(size: 40))
                 .foregroundStyle(Theme.textTertiary)
             Text(text)
-                .font(.subheadline)
+                .font(.doto(15))
                 .foregroundStyle(Theme.textSecondary)
                 .multilineTextAlignment(.center)
         }

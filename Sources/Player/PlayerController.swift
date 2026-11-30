@@ -7,10 +7,9 @@ import UIKit
 @MainActor
 @Observable
 final class PlayerController {
+    /// Ripeti: spento, un brano (un LED), tutto l'album o la playlist (due LED).
     enum RepeatMode {
-        case off, all, one
-
-        var icon: String { self == .one ? "repeat.1" : "repeat" }
+        case off, one, all
     }
 
     // MARK: Stato visibile alle schermate
@@ -23,6 +22,8 @@ final class PlayerController {
     private(set) var duration: Double = 0
     private(set) var shuffle = false
     private(set) var currentArtwork: UIImage?
+    /// Colori presi dalla copertina in ascolto.
+    private(set) var palette: AlbumPalette = .standard
     var repeatMode: RepeatMode = .off
     var showFullPlayer = false
 
@@ -169,9 +170,9 @@ final class PlayerController {
 
     func cycleRepeat() {
         switch repeatMode {
-        case .off: repeatMode = .all
-        case .all: repeatMode = .one
-        case .one: repeatMode = .off
+        case .off: repeatMode = .one
+        case .one: repeatMode = .all
+        case .all: repeatMode = .off
         }
     }
 
@@ -211,6 +212,7 @@ final class PlayerController {
         currentTime = 0
         duration = 0
         currentArtwork = nil
+        palette = .standard
         showFullPlayer = false
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
     }
@@ -271,6 +273,13 @@ final class PlayerController {
             let image = await ArtworkCache.shared.image(key: key, url: url)
             guard self.currentSong?.id == song.id else { return }
             self.currentArtwork = image
+            if let image {
+                let energetic = BeatClock.effectiveBPM(song.bpm) >= 115
+                let palette = await Task.detached(priority: .userInitiated) {
+                    AlbumPalette.make(from: image, energetic: energetic)
+                }.value
+                if self.currentSong?.id == song.id { self.palette = palette }
+            }
             self.updateNowPlaying()
         }
     }

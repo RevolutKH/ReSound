@@ -209,6 +209,40 @@ final class SubsonicClient {
         _ = try await request(starred ? "star" : "unstar", query: query, as: EmptyResponse.self)
     }
 
+    // MARK: - Mix
+
+    /// Brani simili a un artista (Navidrome usa Last.fm).
+    func similarSongs(artistId: String, count: Int = 50) async throws -> [Song] {
+        let response = try await request("getSimilarSongs2", query: [
+            URLQueryItem(name: "id", value: artistId),
+            URLQueryItem(name: "count", value: String(count))
+        ], as: SimilarSongs2Response.self)
+        return response.similarSongs2?.song ?? []
+    }
+
+    /// I brani più famosi di un artista (da Last.fm) presenti nella libreria.
+    func topSongs(artist: String, count: Int = 10) async throws -> [Song] {
+        let response = try await request("getTopSongs", query: [
+            URLQueryItem(name: "artist", value: artist),
+            URLQueryItem(name: "count", value: String(count))
+        ], as: TopSongsResponse.self)
+        return response.topSongs?.song ?? []
+    }
+
+    // MARK: - Modifica playlist
+
+    func createPlaylist(name: String, songIds: [String]) async throws {
+        var query = [URLQueryItem(name: "name", value: name)]
+        query += songIds.map { URLQueryItem(name: "songId", value: $0) }
+        _ = try await request("createPlaylist", query: query, as: EmptyResponse.self)
+    }
+
+    func addToPlaylist(playlistId: String, songIds: [String]) async throws {
+        var query = [URLQueryItem(name: "playlistId", value: playlistId)]
+        query += songIds.map { URLQueryItem(name: "songIdToAdd", value: $0) }
+        _ = try await request("updatePlaylist", query: query, as: EmptyResponse.self)
+    }
+
     // MARK: - Riproduzione
 
     /// Comunica a Navidrome cosa stai ascoltando.

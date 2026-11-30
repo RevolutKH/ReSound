@@ -51,7 +51,7 @@ struct AlbumDetailView: View {
 
             VStack(spacing: 6) {
                 Text(shown.name)
-                    .font(.title2.weight(.bold))
+                    .font(.doto(23, black: true))
                     .foregroundStyle(.white)
                     .multilineTextAlignment(.center)
 
@@ -59,18 +59,18 @@ struct AlbumDetailView: View {
                     if let artistId = shown.artistId {
                         NavigationLink(value: Artist(id: artistId, name: artist)) {
                             Text(artist)
-                                .font(.title3)
+                                .font(.doto(20, black: true))
                                 .foregroundStyle(Theme.accent)
                         }
                     } else {
                         Text(artist)
-                            .font(.title3)
+                            .font(.doto(20, black: true))
                             .foregroundStyle(Theme.accent)
                     }
                 }
 
                 Text(subtitle)
-                    .font(.footnote)
+                    .font(.doto(13))
                     .foregroundStyle(Theme.textSecondary)
             }
             .padding(.horizontal, 24)
@@ -97,18 +97,13 @@ struct AlbumDetailView: View {
                 player.play(songs, shuffled: true)
                 player.showFullPlayer = true
             }
-            Button {
-                session.toggleStar(album: shown)
-            } label: {
-                Image(systemName: starred ? "heart.fill" : "heart")
-                    .font(.title3)
-                    .foregroundStyle(Theme.accent)
-                    .symbolEffect(.bounce, value: starred)
-                    .frame(width: 50, height: 50)
-                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(Color.white.opacity(0.1)))
+            HardKey(accessibilityLabel: starred ? "Rimuovi dai preferiti" : "Aggiungi ai preferiti",
+                    action: { session.toggleStar(album: shown) }) {
+                VStack(spacing: 5) {
+                    Image(systemName: "heart.fill").font(.system(size: 16, weight: .bold))
+                    LED(on: starred)
+                }
             }
-            .buttonStyle(PressableStyle())
         }
         .padding(.horizontal, 20)
         .disabled(songs.isEmpty)
@@ -121,7 +116,7 @@ struct AlbumDetailView: View {
                 if hasManyDiscs, let disc = song.discNumber,
                    index == 0 || songs[index - 1].discNumber != disc {
                     Text("Disco \(disc)")
-                        .font(.footnote.weight(.semibold))
+                        .font(.doto(13, black: true))
                         .foregroundStyle(Theme.textSecondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 20)
@@ -186,7 +181,7 @@ struct TrackRow: View {
                     NowPlayingIndicator()
                 } else {
                     Text("\(number)")
-                        .font(.subheadline.monospacedDigit())
+                        .font(.doto(15))
                         .foregroundStyle(Theme.textTertiary)
                 }
             }
@@ -194,12 +189,12 @@ struct TrackRow: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(song.title)
-                    .font(.body)
+                    .font(.doto(16))
                     .foregroundStyle(isCurrent ? Theme.accent : .white)
                     .lineLimit(1)
                 if showArtist, let artist = song.artist {
                     Text(artist)
-                        .font(.caption)
+                        .font(.doto(12))
                         .foregroundStyle(Theme.textSecondary)
                         .lineLimit(1)
                 }
@@ -208,7 +203,7 @@ struct TrackRow: View {
             Spacer(minLength: 8)
 
             Text(Format.time(song.duration))
-                .font(.subheadline.monospacedDigit())
+                .font(.doto(15))
                 .foregroundStyle(Theme.textTertiary)
         }
         .padding(.horizontal, 20)
@@ -217,6 +212,7 @@ struct TrackRow: View {
     }
 }
 
+/// Tasto largo (pagine album, artista, playlist): stesso stile dei tasti fisici.
 struct PillButton: View {
     let title: String
     let icon: String
@@ -225,16 +221,13 @@ struct PillButton: View {
 
     var body: some View {
         Button(action: action) {
-            Label(title, systemImage: icon)
-                .font(.headline)
-                .frame(maxWidth: .infinity)
-                .frame(height: 50)
-                .foregroundStyle(filled ? .white : Theme.accent)
-                .background(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(filled ? AnyShapeStyle(Theme.accentGradient) : AnyShapeStyle(Color.white.opacity(0.1)))
-                )
+            Text(title.uppercased())
+                .font(.doto(15, black: true))
         }
-        .buttonStyle(PressableStyle())
+        .buttonStyle(HardKeyStyle(kind: filled ? .hot(.standard) : .dark,
+                                  haptic: filled ? .heavy : .click,
+                                  cornerRadius: 16))
+        .frame(height: 56)
+        .frame(maxWidth: .infinity)
     }
 }

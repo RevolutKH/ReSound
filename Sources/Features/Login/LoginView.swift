@@ -25,10 +25,10 @@ struct LoginView: View {
                     VStack(spacing: 12) {
                         LogoMark(size: 56)
                         Text("Re:Sound")
-                            .font(.system(size: 38, weight: .bold, design: .rounded))
+                            .font(.doto(38, black: true))
                             .foregroundStyle(.white)
                         Text("Collegati al tuo server Navidrome")
-                            .font(.subheadline)
+                            .font(.doto(15))
                             .foregroundStyle(Theme.textSecondary)
                     }
                     .padding(.top, 60)
@@ -69,7 +69,7 @@ struct LoginView: View {
                             Text(errorMessage)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
-                        .font(.footnote)
+                        .font(.doto(13))
                         .foregroundStyle(Color(red: 1, green: 0.55, blue: 0.6))
                         .padding(14)
                         .background(RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -83,7 +83,7 @@ struct LoginView: View {
                                 ProgressView().tint(.white)
                             } else {
                                 Text("Connetti")
-                                    .font(.headline)
+                                    .font(.doto(17, black: true))
                             }
                         }
                         .foregroundStyle(.white)
@@ -96,7 +96,7 @@ struct LoginView: View {
                     .disabled(!canSubmit)
 
                     Text("Puoi usare sia l'indirizzo di casa sia quello MyFRITZ. Se non scrivi http:// lo aggiungo io.")
-                        .font(.caption)
+                        .font(.doto(12))
                         .foregroundStyle(Theme.textTertiary)
                         .multilineTextAlignment(.center)
                 }
