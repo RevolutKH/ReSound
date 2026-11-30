@@ -46,6 +46,18 @@ struct HomeView: View {
             }
             .scrollIndicators(.hidden)
             .background(Theme.background.ignoresSafeArea())
+            .safeAreaInset(edge: .top, spacing: 0) {
+                // Sotto l'ora e la batteria: fondo pieno, poi una sfumatura dove il contenuto sparisce.
+                Color.clear
+                    .frame(height: 0)
+                    .background(Theme.background.ignoresSafeArea(edges: .top))
+                    .overlay(alignment: .top) {
+                        LinearGradient(colors: [Theme.background, Theme.background.opacity(0)],
+                                       startPoint: .top, endPoint: .bottom)
+                            .frame(height: 18)
+                    }
+                    .allowsHitTesting(false)
+            }
             .toolbar(.hidden, for: .navigationBar)
             .musicDestinations()
             .sheet(isPresented: $showAccount) {

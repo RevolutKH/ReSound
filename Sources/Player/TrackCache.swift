@@ -96,10 +96,12 @@ struct TrackAnalysis: Sendable, Equatable {
     let waveform: [Float]
     /// Posizione di ogni colpo, in secondi dall'inizio del brano.
     let beats: [Double]
-    /// Forza della cassa su ogni colpo (0 = nessuna cassa lì, 1 = colpo pieno).
-    let beatStrength: [Float]
-    /// Il brano ha una cassa chiara? Se no, la copertina resta ferma.
-    let hasBeat: Bool
+    /// I colpi di cassa veri, in secondi (anche quelli fuori griglia, tipici di rap e trap).
+    let kicks: [Double]
+    /// Forza di ogni colpo di cassa (da 0 a 1).
+    let kickStrength: [Float]
+    /// Il brano ha una cassa? Se no, la copertina resta ferma.
+    var hasBeat: Bool { !kicks.isEmpty }
     /// BPM trovato.
     let bpm: Double
     /// Intensità del suono, 10 valori al secondo, da 0 a 1.
@@ -111,21 +113,20 @@ struct TrackAnalysis: Sendable, Equatable {
         return Double(energy[index])
     }
 
-    /// Valore del battito in quell'istante: sale solo sui colpi di cassa veri,
-    /// poi scende. Dove la cassa non c'è (intro, pause, brani senza batteria) resta a 0.
+    /// Valore del battito in quell'istante: scatta su ogni colpo di cassa e poi scende.
+    /// Dove la cassa non c'è (intro, pause, brani senza batteria) resta a 0.
     func pulse(at time: Double) -> Double {
-        guard hasBeat, !beats.isEmpty, bpm > 0, time >= beats[0] else { return 0 }
+        guard let first = kicks.first, time >= first else { return 0 }
         // Ricerca binaria dell'ultimo colpo prima di "time"
         var low = 0
-        var high = beats.count - 1
+        var high = kicks.count - 1
         while low < high {
             let mid = (low + high + 1) / 2
-            if beats[mid] <= time { low = mid } else { high = mid - 1 }
+            if kicks[mid] <= time { low = mid } else { high = mid - 1 }
         }
-        let dt = time - beats[low]
-        guard dt < 60 / bpm * 1.6 else { return 0 }
-        let strength = low < beatStrength.count ? Double(beatStrength[low]) : 0
-        return exp(-dt * 7) * strength
+        let dt = time - kicks[low]
+        guard dt < 0.6 else { return 0 }
+        return exp(-dt * 9) * Double(kickStrength[low])
     }
 }
 
@@ -278,39 +279,55 @@ actor AnalysisStore {
             if score > bestScore { bestScore = score; bestPhase = phase }
         }
 
-        // Colpi: si segue la griglia, aggiustando ogni colpo sull'attacco più vicino (±30 ms).
-        // Per ogni colpo si misura anche quanto è forte la cassa in quel punto.
+        // Colpi della griglia (servono solo per il BPM generale).
         var beats: [Double] = []
-        var rawStrength: [Float] = []
         var predicted = Double(bestPhase)
         while Int(predicted) < frames {
-            let p = Int(predicted)
-            var bestFrame = p
-            var bestValue: Float = 0
-            for f in max(p - 3, 0)...min(p + 3, frames - 1) where onset[f] > bestValue {
-                bestValue = onset[f]
-                bestFrame = f
-            }
-            let beatFrame = bestValue > mean * 1.5 ? bestFrame : p
-            var kick: Float = 0
-            for f in max(beatFrame - 2, 0)...min(beatFrame + 2, frames - 1) {
-                kick = max(kick, bassOnset[f] * bass[f].squareRoot())
-            }
-            beats.append(Double(beatFrame) / 100)
-            rawStrength.append(kick)
-            predicted = Double(beatFrame) + period
+            beats.append(predicted / 100)
+            predicted += period
         }
 
-        // Forza della cassa da 0 a 1 (rispetto ai colpi più forti del brano).
-        let sortedKicks = rawStrength.sorted()
-        let strongKick = max(sortedKicks[Int(Double(max(sortedKicks.count - 1, 0)) * 0.9)], 1e-9)
-        let beatStrength = rawStrength.map { value -> Float in
-            let normalized = min(value / strongKick, 1)
-            return normalized < 0.35 ? 0 : normalized
+        // Colpi di cassa veri: picchi improvvisi nei bassi, più forti del "fondo" dei 2 secondi intorno.
+        var kickness = [Float](repeating: 0, count: frames)
+        for f in 0..<frames { kickness[f] = bassOnset[f] * bass[f].squareRoot() }
+        var prefix = [Double](repeating: 0, count: frames + 1)
+        var prefixSquares = [Double](repeating: 0, count: frames + 1)
+        for f in 0..<frames {
+            prefix[f + 1] = prefix[f] + Double(kickness[f])
+            prefixSquares[f + 1] = prefixSquares[f] + Double(kickness[f] * kickness[f])
         }
-        // Il brano "ha la cassa" se almeno metà dei colpi della griglia cade su una cassa vera.
-        let kicks = beatStrength.filter { $0 > 0 }.count
-        let hasBeat = !beats.isEmpty && Double(kicks) / Double(beats.count) >= 0.5 && bpm >= 70
+        let sortedKickness = kickness.sorted()
+        let floor = Double(sortedKickness[Int(Double(frames - 1) * 0.75)])
+        var kickFrames: [Int] = []
+        var kickValues: [Float] = []
+        var lastKick = -100
+        for f in 3..<(frames - 3) {
+            let value = kickness[f]
+            guard Double(value) > floor, f - lastKick >= 15 else { continue }
+            var isPeak = true
+            for n in (f - 3)...(f + 3) where n != f && kickness[n] > value { isPeak = false; break }
+            guard isPeak else { continue }
+            let lo = max(f - 100, 0), hi = min(f + 100, frames)
+            let count = Double(hi - lo)
+            let localMean = (prefix[hi] - prefix[lo]) / count
+            let localVar = max((prefixSquares[hi] - prefixSquares[lo]) / count - localMean * localMean, 0)
+            if Double(value) > localMean + 1.6 * localVar.squareRoot() {
+                kickFrames.append(f)
+                kickValues.append(value)
+                lastKick = f
+            }
+        }
+        // Brano senza cassa: pochi colpi in tutto il brano (meno di uno ogni 2 secondi).
+        let seconds = Double(frames) / 100
+        let kicksPerSecond = Double(kickFrames.count) / max(seconds, 1)
+        var kicks: [Double] = []
+        var kickStrength: [Float] = []
+        if kicksPerSecond >= 0.5 {
+            let sortedValues = kickValues.sorted()
+            let strong = max(sortedValues[Int(Double(sortedValues.count - 1) * 0.9)], 1e-9)
+            kicks = kickFrames.map { Double($0) / 100 }
+            kickStrength = kickValues.map { max(min($0 / strong, 1), 0.35) }
+        }
 
         // Intensità a 10 valori al secondo
         var energy: [Float] = []
@@ -342,7 +359,7 @@ actor AnalysisStore {
             return max(0.06, pow(normalized, 1.6))
         }
 
-        return TrackAnalysis(songId: songId, waveform: wave, beats: beats, beatStrength: beatStrength,
-                             hasBeat: hasBeat, bpm: bpm, energy: energy)
+        return TrackAnalysis(songId: songId, waveform: wave, beats: beats, kicks: kicks,
+                             kickStrength: kickStrength, bpm: bpm, energy: energy)
     }
 }

@@ -543,6 +543,13 @@ final class PlayerController {
         return 0
     }
 
+    /// Intensità della musica adesso (0…1): fa "respirare" lo sfondo anche senza cassa.
+    func currentEnergy() -> Double {
+        guard isPlaying, AppSettings.animationsEnabled,
+              let analysis = trackAnalysis, analysis.songId == currentSong?.id else { return 0.35 }
+        return analysis.energy(at: playbackTime() + beatOffset)
+    }
+
     // MARK: - Osservatori
 
     private func addObservers() {

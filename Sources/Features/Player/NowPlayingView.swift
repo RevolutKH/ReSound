@@ -31,7 +31,8 @@ struct NowPlayingView: View {
 
     var body: some View {
         ZStack {
-            LiveBackground(palette: player.palette, bpm: bpm, isPlaying: player.isPlaying, pulse: { player.currentPulse() })
+            LiveBackground(palette: player.palette, bpm: bpm, isPlaying: player.isPlaying,
+                           pulse: { player.currentPulse() }, energy: { player.currentEnergy() })
 
             HiddenVolumeView(controller: volume)
                 .frame(width: 1, height: 1)
@@ -57,7 +58,10 @@ struct NowPlayingView: View {
         }
         .font(.doto(15))
         .foregroundStyle(Theme.ink)
-        .clipShape(RoundedRectangle(cornerRadius: dismissOffset > 0 ? 40 : 0, style: .continuous))
+        .mask {
+            RoundedRectangle(cornerRadius: dismissOffset > 0 ? 40 : 0, style: .continuous)
+                .ignoresSafeArea()
+        }
         .offset(y: dismissOffset)
         .sheet(isPresented: $showQueue) {
             QueueView()

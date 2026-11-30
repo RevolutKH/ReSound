@@ -63,6 +63,14 @@ struct MainTabView: View {
                 } action: { height in
                     deckHeight = height
                 }
+                .background(alignment: .bottom) {
+                    // Il contenuto che scorre sfuma dietro al modulo, anche ai lati.
+                    LinearGradient(colors: [Theme.background.opacity(0), Theme.background],
+                                   startPoint: .top, endPoint: .center)
+                        .padding(.top, -30)
+                        .ignoresSafeArea(edges: .bottom)
+                        .allowsHitTesting(false)
+                }
         }
         .fullScreenCover(isPresented: $player.showFullPlayer) {
             NowPlayingView()
