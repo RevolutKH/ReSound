@@ -104,6 +104,8 @@ final class PlayerController {
     @ObservationIgnored private var titlePoll: Task<Void, Never>?
     /// Ultima volta che lo stream ha mandato da solo il titolo.
     @ObservationIgnored private var lastStreamTitle: Date?
+    /// Ultimo salvataggio del punto raggiunto in un podcast.
+    @ObservationIgnored private var lastPodcastSave: Double = 0
 
     init() {
         if let saved = UserDefaults.standard.object(forKey: Keys.crossfade) as? Double {
@@ -165,6 +167,28 @@ final class PlayerController {
             shuffle = false
         }
         loadCurrent(autoPlay: true)
+    }
+
+    /// Suona subito questo brano (o episodio) senza buttare la coda: entra al posto di quello attuale.
+    func playNow(_ song: Song) {
+        guard var index = currentIndex, station == nil else { play([song]); return }
+        if currentSong?.id == song.id { resume(); return }
+        if let existing = queue.firstIndex(of: song) {
+            queue.remove(at: existing)
+            if existing < index { index -= 1 }
+        }
+        let insertAt = index + 1
+        queue.insert(song, at: insertAt)
+        originalQueue.append(song)
+        currentIndex = insertAt
+        loadCurrent(autoPlay: true)
+    }
+
+    /// Avanti o indietro di qualche secondo (podcast).
+    func skip(by seconds: Double) {
+        guard station == nil, currentSong != nil else { return }
+        let target = playbackTime() + seconds
+        seek(to: duration > 0 ? min(max(target, 0), duration - 1) : max(target, 0))
     }
 
     /// Mette il brano subito dopo quello in ascolto.
@@ -345,6 +369,7 @@ final class PlayerController {
         if !presets.isEmpty { radioPresets = presets }
         let changed = self.station?.id != station.id
         self.station = station
+        updateSkipCommands(podcast: false)
         if changed {
             streamTitle = nil
             loadStationLogo(station)
@@ -434,7 +459,10 @@ final class PlayerController {
     /// Crea l'elemento da suonare: dal buffer se il file è già scaricato, altrimenti in streaming.
     private func makeItem(for song: Song) -> AVPlayerItem? {
         let url: URL
-        if let local = TrackCache.shared.cachedURL(for: song) {
+        if let podcast = song.podcastAudioURL {
+            // Podcast: sempre in streaming, niente buffer.
+            url = podcast
+        } else if let local = TrackCache.shared.cachedURL(for: song) {
             url = local
         } else if let remote = client?.streamURL(for: song) {
             url = remote
@@ -452,6 +480,12 @@ final class PlayerController {
         standby.replaceCurrentItem(with: nil)
         active.volume = 1
         active.replaceCurrentItem(with: item)
+        if song.isPodcast, !PodcastProgress.shared.isListened(song.id) {
+            let resumeAt = PodcastProgress.shared.position(song.id)
+            if resumeAt > 15 {
+                active.seek(to: CMTime(seconds: resumeAt, preferredTimescale: 600))
+            }
+        }
         if autoPlay {
             activateSession()
             active.play()
@@ -464,12 +498,14 @@ final class PlayerController {
         currentTime = 0
         duration = Double(song.duration ?? 0)
         trackAnalysis = nil
-        analysisStatus = "SCARICO"
+        analysisStatus = song.isPodcast ? "" : "SCARICO"
+        lastPodcastSave = 0
+        updateSkipCommands(podcast: song.isPodcast)
         updateNowPlaying()
         loadArtwork(for: song)
         prepareBuffer()
 
-        if let client {
+        if let client, !song.isPodcast {
             Task { try? await client.scrobble(id: song.id, submission: false) }
         }
     }
@@ -479,20 +515,34 @@ final class PlayerController {
     private func prepareBuffer() {
         guard let client, let index = currentIndex, let current = currentSong else { return }
         let ahead = max(0, min(AppSettings.prefetchCount, 5))
-        let upcoming = ahead > 0 ? (1...ahead).compactMap { queue[safe: index + $0] } : []
+        let upcoming = (ahead > 0 ? (1...ahead).compactMap { queue[safe: index + $0] } : [])
+            .filter { !$0.isPodcast }
         let previous = queue[safe: index - 1]
         var keep = Set(upcoming.map(\.id))
         keep.insert(current.id)
         if let previous { keep.insert(previous.id) }
 
-        let currentURL = client.streamURL(for: current)
+        let currentURL = current.isPodcast ? nil : client.streamURL(for: current)
         let upcomingDownloads: [(Song, URL)] = upcoming.compactMap { song in
             client.streamURL(for: song).map { (song, $0) }
         }
 
         Task {
             await TrackCache.shared.trim(keeping: keep)
-            guard let currentURL else { return }
+            if let currentURL {
+                await self.analyzeCurrent(current, from: currentURL)
+            }
+            // I prossimi brani: scaricati e analizzati in anticipo, così sono pronti subito.
+            for (song, url) in upcomingDownloads {
+                if let file = await TrackCache.shared.ensure(song, from: url) {
+                    _ = await AnalysisStore.shared.analysis(for: song.id, file: file)
+                }
+            }
+        }
+    }
+
+    private func analyzeCurrent(_ current: Song, from currentURL: URL) async {
+        do {
             let file = await TrackCache.shared.ensure(current, from: currentURL)
             if self.currentSong?.id == current.id, self.trackAnalysis == nil {
                 self.analysisStatus = file == nil ? "ERRORE DOWNLOAD" : "ANALIZZO"
@@ -510,12 +560,6 @@ final class PlayerController {
                     if current.bpm == nil, energetic != self.paletteIsEnergetic {
                         await self.updatePalette(energetic: energetic)
                     }
-                }
-            }
-            // I prossimi brani: scaricati e analizzati in anticipo, così sono pronti subito.
-            for (song, url) in upcomingDownloads {
-                if let file = await TrackCache.shared.ensure(song, from: url) {
-                    _ = await AnalysisStore.shared.analysis(for: song.id, file: file)
                 }
             }
         }
@@ -562,7 +606,8 @@ final class PlayerController {
             return
         }
         let nextSong = queue[nextIndex]
-        guard let item = makeItem(for: nextSong) else { return }
+        guard !nextSong.isPodcast, currentSong?.isPodcast != true,
+              let item = makeItem(for: nextSong) else { return }
 
         isCrossfading = true
         let outgoing = active
@@ -614,6 +659,17 @@ final class PlayerController {
 
     private func loadArtwork(for song: Song) {
         currentArtwork = nil
+        if song.isPodcast {
+            guard let url = song.artworkURL else { return }
+            Task {
+                let image = await ArtworkCache.shared.image(key: "pod-" + url.absoluteString, url: url)
+                guard self.currentSong?.id == song.id, let image else { return }
+                self.currentArtwork = image
+                await self.updatePalette(energetic: false)
+                self.updateNowPlaying()
+            }
+            return
+        }
         guard let cover = song.coverArt, let client, let url = client.coverArtURL(id: cover, size: 600) else {
             return
         }
@@ -645,6 +701,12 @@ final class PlayerController {
     private func handleTick(_ seconds: Double) {
         guard !isSeeking, seconds.isFinite else { return }
         currentTime = seconds
+
+        if let song = currentSong, song.isPodcast, abs(seconds - lastPodcastSave) >= 5 {
+            lastPodcastSave = seconds
+            let total = duration > 0 ? duration : Double(song.duration ?? 0)
+            PodcastProgress.shared.update(song.id, time: seconds, duration: total)
+        }
 
         if let itemDuration = active.currentItem?.duration.seconds, itemDuration.isFinite, itemDuration > 0 {
             duration = itemDuration
@@ -790,12 +852,33 @@ final class PlayerController {
             Task { @MainActor in self?.previous() }
             return .success
         }
+        commands.skipForwardCommand.preferredIntervals = [30]
+        commands.skipBackwardCommand.preferredIntervals = [15]
+        commands.skipForwardCommand.isEnabled = false
+        commands.skipBackwardCommand.isEnabled = false
+        commands.skipForwardCommand.addTarget { @Sendable [weak self] _ in
+            Task { @MainActor in self?.skip(by: 30) }
+            return .success
+        }
+        commands.skipBackwardCommand.addTarget { @Sendable [weak self] _ in
+            Task { @MainActor in self?.skip(by: -15) }
+            return .success
+        }
         commands.changePlaybackPositionCommand.addTarget { @Sendable [weak self] event in
             guard let event = event as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
             let position = event.positionTime
             Task { @MainActor in self?.seek(to: position) }
             return .success
         }
+    }
+
+    /// Con un podcast, nella schermata di blocco compaiono -15 / +30 al posto di indietro / avanti.
+    private func updateSkipCommands(podcast: Bool) {
+        let commands = MPRemoteCommandCenter.shared()
+        commands.skipForwardCommand.isEnabled = podcast
+        commands.skipBackwardCommand.isEnabled = podcast
+        commands.nextTrackCommand.isEnabled = !podcast
+        commands.previousTrackCommand.isEnabled = !podcast
     }
 
     private func updateNowPlaying() {

@@ -282,6 +282,18 @@ actor RadioNowPlaying {
     /// Scarta titoli vuoti o inutili (solo il nome della radio, trattini, "unknown").
     static func clean(_ raw: String?, stationName: String) -> String? {
         guard var title = raw?.trimmingCharacters(in: .whitespacesAndNewlines) else { return nil }
+        // Alcune radio (es. gruppo Mediaset) mandano "ARTISTA^TITOLO^^^anno^^^codici^date…":
+        // si tengono solo artista e titolo.
+        if title.contains("^") {
+            let parts = title.split(separator: "^", omittingEmptySubsequences: false)
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+            let artist = parts.first ?? ""
+            let song = parts.count > 1 ? parts[1] : ""
+            title = [artist, song].filter { !$0.isEmpty }.joined(separator: " - ")
+        }
+        // Date e orari tecnici in coda (es. 2026-11-30T20:22:54) non servono.
+        title = title.replacingOccurrences(of: #"\s*\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}.*$"#,
+                                           with: "", options: .regularExpression)
         title = title.trimmingCharacters(in: CharacterSet(charactersIn: " -|"))
         let lower = title.lowercased()
         if title.isEmpty || lower == stationName.lowercased() || lower.contains("unknown") || lower == "n/a" {

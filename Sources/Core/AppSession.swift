@@ -29,6 +29,9 @@ final class AppSession {
     /// I 6 preset della radio.
     let radioPresets = RadioPresets()
 
+    /// I podcast seguiti e i loro episodi.
+    let podcastStore = PodcastStore()
+
     /// Il saluto della Home, scelto una volta a ogni apertura dell'app.
     var greeting: String?
 

@@ -69,3 +69,12 @@ Concentriamoci. · Caffè e cassa dritta? · Vai di {artista} · Oggi {genere}? 
 - Display: LED verde in onda, stato (SPENTO / SINTONIZZO / IN ONDA / PAUSA), formato, logo, titolo in onda, scala 88–108 con l'ago sul preset.
 - Avanti/indietro (anche da schermata di blocco e cuffie) passano da un preset all'altro. Accendere la radio svuota la coda della musica.
 - Il mini-player mostra la stazione; toccandolo si apre la scheda Radio.
+
+## Podcast (fase 2, fatta)
+- Si aggiungono col tasto +: ricerca per nome (il catalogo pubblico di Apple serve solo a trovare l'indirizzo RSS) oppure incollando il feed RSS.
+- Tutto in streaming, niente download. Gli episodi entrano nella stessa coda della musica.
+- Scheda: SEGUITI (copertine) + ULTIMI EPISODI. Pagina del podcast con tutti gli episodi; trascina giù per aggiornare.
+- Riga episodio: tocco = ascolta subito (la coda resta), tasti «riproduci dopo» e «in fondo alla coda».
+- LED: arancione = in coda (vince sul verde), verde = ascoltato, spento = nuovo. Tieni premuto per segnarlo ascoltato / da ascoltare.
+- Riprende da dove eri rimasto; quasi alla fine diventa «ascoltato».
+- Mini-player: +30 s al posto di «successivo». Schermata di blocco: −15 / +30. Niente crossfade con i podcast.

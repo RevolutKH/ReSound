@@ -154,7 +154,7 @@ struct NowPlayingView: View {
 
     private func artwork(_ song: Song) -> some View {
         // La copertina sta ferma: si rimpicciolisce solo un poco quando è in pausa.
-        ArtworkImage(coverArt: song.coverArt, size: 800, cornerRadius: 24)
+        ArtworkImage(song: song, size: 800, cornerRadius: 24)
             .frame(width: artSize, height: artSize)
             .scaleEffect(player.isPlaying ? 1 : 0.92)
         .shadow(color: player.palette.key.glow.opacity(0.45), radius: 30, y: 16)
@@ -336,6 +336,7 @@ struct NowPlayingView: View {
 
     /// BPM del file, oppure quello riconosciuto ascoltando (con la tilde).
     private func bpmLabel(_ song: Song) -> String {
+        if song.isPodcast { return (song.album ?? "").uppercased() }
         if let bpm = song.bpm, bpm > 30 { return "\(bpm) BPM" }
         if let detected = player.detectedBPM { return "\(detected) BPM" }
         if !player.analysisStatus.isEmpty { return player.analysisStatus + "…" }
@@ -381,6 +382,8 @@ struct NowPlayingView: View {
                     LED(on: playlistOpen, color: accent)
                 }
             }
+            // Gli episodi dei podcast non possono andare nelle playlist di Navidrome.
+            .disabled(player.currentSong?.isPodcast == true)
 
             if playlistOpen {
                 HardKey(accessibilityLabel: "Aggiungi a playlist", action: { showAddToPlaylist = true }) {

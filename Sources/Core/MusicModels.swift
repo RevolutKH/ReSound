@@ -63,6 +63,12 @@ struct Song: Decodable, Identifiable, Hashable {
     let samplingRate: Int?
     let playCount: Int?
     let genre: String?
+    /// Solo per gli episodi dei podcast: indirizzo dell'audio e della copertina.
+    var podcastAudioURL: URL? = nil
+    var artworkURL: URL? = nil
+
+    /// È un episodio di podcast (non un brano di Navidrome)?
+    var isPodcast: Bool { podcastAudioURL != nil }
 
     enum CodingKeys: String, CodingKey {
         case id, title, album, albumId, artist, artistId, track, discNumber
@@ -93,8 +99,34 @@ struct Song: Decodable, Identifiable, Hashable {
         genre = try? c.decodeIfPresent(String.self, forKey: .genre)
     }
 
+    /// Episodio di podcast trasformato in "brano", così entra nella stessa coda della musica.
+    init(episode: PodcastEpisode, podcast: Podcast?) {
+        id = episode.songId
+        title = episode.title
+        album = podcast?.title
+        albumId = nil
+        artist = podcast?.title ?? podcast?.author
+        artistId = nil
+        track = nil
+        discNumber = nil
+        year = nil
+        duration = episode.duration
+        coverArt = nil
+        suffix = nil
+        bitRate = nil
+        starred = nil
+        bpm = nil
+        bitDepth = nil
+        samplingRate = nil
+        playCount = nil
+        genre = nil
+        podcastAudioURL = episode.audioURL
+        artworkURL = episode.artworkURL ?? podcast?.artworkURL
+    }
+
     /// Qualità del file, es. "FLAC 24·96" oppure "MP3 320".
     var qualityLabel: String {
+        if isPodcast { return "PODCAST" }
         let format = (suffix ?? "").uppercased()
         if let depth = bitDepth, depth > 0, let rate = samplingRate, rate > 0 {
             let khz = Double(rate) / 1000

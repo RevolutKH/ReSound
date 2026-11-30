@@ -16,15 +16,15 @@ struct RadioView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
+                VStack(alignment: .leading, spacing: 16) {
                     header
                     TunerDisplay()
                     transport
                     presetGrid
                 }
                 .padding(.horizontal, 20)
-                .padding(.top, 12)
-                .padding(.bottom, 24)
+                .padding(.top, 6)
+                .padding(.bottom, 12)
             }
             .deckClearance()
             .scrollIndicators(.hidden)
@@ -43,13 +43,13 @@ struct RadioView: View {
         HStack(alignment: .center) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("RADIO")
-                    .font(.doto(30, black: true))
+                    .font(.doto(26, black: true))
                 Text("SINTONIZZATORE")
-                    .font(.doto(11, black: true))
+                    .font(.doto(10, black: true))
                     .foregroundStyle(Theme.textTertiary)
             }
             Spacer()
-            HardKey(haptic: .click, size: 48, accessibilityLabel: "Cerca una radio",
+            HardKey(haptic: .click, size: 44, accessibilityLabel: "Cerca una radio",
                     action: { search = SearchTarget(slot: nil) }) {
                 DeckIconView(icon: .search, color: Theme.ink)
             }
@@ -65,7 +65,7 @@ struct RadioView: View {
             }
             .disabled(presets.filled.isEmpty)
 
-            HardKey(kind: .hot(player.palette.key), haptic: .heavy, size: 72,
+            HardKey(kind: .hot(player.palette.key), haptic: .heavy, size: 64,
                     accessibilityLabel: isOnAir ? "Pausa" : "Accendi",
                     action: playPause) {
                 GlyphView(glyph: isOnAir ? .pause : .play, size: 26)
@@ -109,7 +109,7 @@ struct RadioView: View {
     private var presetGrid: some View {
         VStack(alignment: .leading, spacing: 10) {
             sectionTitle("PRESET")
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 14) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 12) {
                 ForEach(0..<RadioPresets.count, id: \.self) { index in
                     PresetKey(number: index + 1,
                               station: presets.slots[index],
@@ -137,16 +137,19 @@ struct RadioView: View {
                     }
                 }
             }
-            Text("Tieni premuto un preset per cambiarlo o svuotarlo.")
-                .font(.doto(11))
-                .foregroundStyle(Theme.textTertiary)
         }
     }
 
     private func sectionTitle(_ text: String) -> some View {
-        Text(text)
-            .font(.doto(13, black: true))
-            .foregroundStyle(Theme.textSecondary)
+        HStack {
+            Text(text)
+                .font(.doto(13, black: true))
+                .foregroundStyle(Theme.textSecondary)
+            Spacer()
+            Text("TIENI PREMUTO PER CAMBIARE")
+                .font(.doto(9, black: true))
+                .foregroundStyle(Theme.textTertiary)
+        }
     }
 }
 
@@ -158,7 +161,7 @@ struct TunerDisplay: View {
 
     var body: some View {
         let station = player.station
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 7) {
                 LED(on: station != nil && player.isPlaying && !player.isBuffering, color: Theme.ledGreen, size: 7)
                 Text(status)
@@ -174,23 +177,23 @@ struct TunerDisplay: View {
             }
 
             HStack(spacing: 14) {
-                StationLogo(station: station, size: 92, cornerRadius: 16)
+                StationLogo(station: station, size: 76, cornerRadius: 14)
                 VStack(alignment: .leading, spacing: 6) {
                     Text(station?.name ?? "NESSUNA STAZIONE")
-                        .font(.doto(20, black: true))
+                        .font(.doto(19, black: true))
                         .lineLimit(2)
                         .minimumScaleFactor(0.7)
                     Text(subtitle)
                         .font(.doto(13))
                         .foregroundStyle(Theme.textSecondary)
-                        .lineLimit(3)
+                        .lineLimit(2)
                 }
                 Spacer(minLength: 0)
             }
 
             TunerDial(position: dialPosition, color: player.palette.accent)
         }
-        .padding(16)
+        .padding(14)
         .recessed(cornerRadius: 22)
     }
 
@@ -272,7 +275,7 @@ struct PresetKey: View {
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 6) {
+            VStack(spacing: 4) {
                 HStack {
                     Text("\(number)")
                         .font(.doto(12, black: true))
@@ -281,25 +284,25 @@ struct PresetKey: View {
                     LED(on: onAir, color: Theme.ledGreen, size: 6)
                 }
                 if let station {
-                    StationLogo(station: station, size: 34, cornerRadius: 8)
+                    StationLogo(station: station, size: 30, cornerRadius: 7)
                     Text(station.name)
                         .font(.doto(10, black: true))
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                 } else {
                     Text("+")
-                        .font(.doto(26, black: true))
+                        .font(.doto(24, black: true))
                         .foregroundStyle(Theme.textTertiary)
-                        .frame(height: 34)
+                        .frame(height: 30)
                     Text("VUOTO")
                         .font(.doto(10, black: true))
                         .foregroundStyle(Theme.textTertiary)
                 }
             }
-            .padding(9)
+            .padding(8)
         }
         .buttonStyle(HardKeyStyle(kind: .dark, haptic: .click, cornerRadius: 16, latched: onAir))
-        .frame(height: 96)
+        .frame(height: 82)
         .accessibilityLabel(station.map { "Preset \(number), \($0.name)" } ?? "Preset \(number), vuoto")
     }
 }

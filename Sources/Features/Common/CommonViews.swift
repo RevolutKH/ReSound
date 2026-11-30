@@ -33,7 +33,7 @@ struct SongRow: View {
     var body: some View {
         HStack(spacing: 12) {
             if showArtwork {
-                ArtworkImage(coverArt: song.coverArt, size: 120, cornerRadius: 6)
+                ArtworkImage(song: song, size: 120, cornerRadius: 6)
                     .frame(width: 46, height: 46)
             }
 
@@ -85,12 +85,14 @@ struct SongMenuItems: View {
         } label: {
             Label("Aggiungi alla coda", systemImage: "text.line.last.and.arrowtriangle.forward")
         }
-        let starred = session.isStarred(id: song.id, initial: song.starred)
-        Button {
-            session.toggleStar(song: song)
-        } label: {
-            Label(starred ? "Rimuovi dai preferiti" : "Aggiungi ai preferiti",
-                  systemImage: starred ? "heart.slash" : "heart")
+        if !song.isPodcast {
+            let starred = session.isStarred(id: song.id, initial: song.starred)
+            Button {
+                session.toggleStar(song: song)
+            } label: {
+                Label(starred ? "Rimuovi dai preferiti" : "Aggiungi ai preferiti",
+                      systemImage: starred ? "heart.slash" : "heart")
+            }
         }
     }
 }

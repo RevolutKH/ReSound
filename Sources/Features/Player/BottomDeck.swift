@@ -7,7 +7,7 @@ struct BottomDeck: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            if player.hasMedia {
+            if showMini {
                 MiniPlayerPanel(openRadio: { tab = .radio })
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
@@ -24,7 +24,12 @@ struct BottomDeck: View {
         .chassis(cornerRadius: 26)
         .padding(.horizontal, 10)
         .padding(.bottom, 4)
-        .animation(.spring(response: 0.4, dampingFraction: 0.85), value: player.hasMedia)
+        .animation(.spring(response: 0.4, dampingFraction: 0.85), value: showMini)
+    }
+
+    /// Sulla scheda Radio, con la radio accesa, il mini-player sparisce: il display fa già da player.
+    private var showMini: Bool {
+        player.hasMedia && !(tab == .radio && player.station != nil)
     }
 }
 
@@ -84,8 +89,15 @@ struct MiniPlayerPanel: View {
                         action: { player.togglePlayPause() }) {
                     GlyphView(glyph: player.isPlaying ? .pause : .play, size: 18)
                 }
-                HardKey(haptic: .medium, size: 48, accessibilityLabel: "Successivo", action: { player.next() }) {
-                    GlyphView(glyph: .next, size: 20)
+                if player.currentSong?.isPodcast == true {
+                    // Podcast: +30 secondi al posto di "successivo".
+                    HardKey(haptic: .medium, size: 48, accessibilityLabel: "Avanti 30 secondi", action: { player.skip(by: 30) }) {
+                        Text("+30").font(.doto(14, black: true))
+                    }
+                } else {
+                    HardKey(haptic: .medium, size: 48, accessibilityLabel: "Successivo", action: { player.next() }) {
+                        GlyphView(glyph: .next, size: 20)
+                    }
                 }
             }
             .foregroundStyle(Theme.ink)
@@ -125,7 +137,7 @@ struct MiniPlayerPanel: View {
                 .padding(.top, 3)
             }
         } else if let song = player.currentSong {
-            ArtworkImage(coverArt: song.coverArt, size: 120, cornerRadius: 10)
+            ArtworkImage(song: song, size: 120, cornerRadius: 10)
                 .frame(width: 46, height: 46)
 
             VStack(alignment: .leading, spacing: 3) {

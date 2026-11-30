@@ -59,6 +59,8 @@ struct ArtworkImage: View {
 
     let coverArt: String?
     var size: Int = 300
+    /// Copertina presa da un indirizzo web (episodi dei podcast).
+    var url: URL? = nil
     var cornerRadius: CGFloat = 12
     /// Facoltativo: riceve l'immagine appena caricata (serve per i colori).
     var onLoad: ((UIImage) -> Void)? = nil
@@ -85,10 +87,17 @@ struct ArtworkImage: View {
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-            .task(id: coverArt) { await load() }
+            .task(id: coverArt ?? url?.absoluteString) { await load() }
     }
 
     private func load() async {
+        if coverArt == nil, let url {
+            if let loaded = await ArtworkCache.shared.image(key: "pod-" + url.absoluteString, url: url) {
+                withAnimation(.easeOut(duration: 0.25)) { image = loaded }
+                onLoad?(loaded)
+            }
+            return
+        }
         guard let coverArt, let client = session.client else { image = nil; return }
         let key = "\(coverArt)-\(size)"
         if let cached = await ArtworkCache.shared.cached(key: key) {
@@ -101,5 +110,12 @@ struct ArtworkImage: View {
             withAnimation(.easeOut(duration: 0.25)) { image = loaded }
             onLoad?(loaded)
         }
+    }
+}
+
+extension ArtworkImage {
+    /// Copertina di un brano o di un episodio di podcast.
+    init(song: Song, size: Int = 300, cornerRadius: CGFloat = 12) {
+        self.init(coverArt: song.coverArt, size: size, url: song.artworkURL, cornerRadius: cornerRadius)
     }
 }

@@ -82,7 +82,7 @@ struct MainTabView: View {
         case .library: LibraryView()
         case .radio: RadioView()
         case .home: HomeView()
-        case .podcast: ComingSoonView(title: "Podcast", text: "I PODCAST ARRIVANO CON LA FASE 2")
+        case .podcast: PodcastsView()
         case .search: SearchView()
         }
     }
