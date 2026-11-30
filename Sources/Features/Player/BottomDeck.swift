@@ -88,7 +88,7 @@ struct MiniPlayerPanel: View {
                     Spacer(minLength: 4)
                 }
                 .offset(x: dragOffset)
-                .opacity(1 - min(abs(dragOffset) / 220, 0.7))
+                .opacity(Double(1 - min(abs(dragOffset) / CGFloat(220), CGFloat(0.7))))
                 .clipped()
                 .contentShape(Rectangle())
                 .onTapGesture { player.showFullPlayer = true }
