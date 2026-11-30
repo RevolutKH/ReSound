@@ -1,4 +1,5 @@
 import SwiftUI
+import QuartzCore
 
 /// Il "battito": dato il tempo e i BPM, restituisce un valore che salta a 1 sul colpo
 /// e scende piano fino al colpo successivo.
@@ -8,6 +9,22 @@ enum BeatClock {
         let beat = 60 / bpm
         let phase = time.truncatingRemainder(dividingBy: beat) / beat
         return exp(-phase * 5)
+    }
+
+    /// Battito "vero": segue i colpi riconosciuti dall'orecchio mentre la musica suona.
+    /// Se il brano non ha colpi chiari (es. ambient) segue l'intensità del suono.
+    /// Se l'orecchio non sta ascoltando, usa il BPM.
+    static func live(_ analysis: AudioAnalysis?, fallbackBPM: Double,
+                     now: CFTimeInterval = CACurrentMediaTime()) -> Double {
+        if let s = analysis?.snapshot(), now - s.lastProcess < 1.0 {
+            if s.lastBeat > 0, now - s.lastBeat < 2.5 {
+                var dt = now - s.lastBeat
+                if dt < 0 { dt = s.previousBeat > 0 ? now - s.previousBeat : 0 }
+                return exp(-max(dt, 0) * 6)
+            }
+            return Double(s.level)
+        }
+        return pulse(at: now, bpm: fallbackBPM)
     }
 
     /// BPM da usare: quello del file se c'è, altrimenti un passo medio.
@@ -22,6 +39,7 @@ struct LiveBackground: View {
     var palette: AlbumPalette
     var bpm: Double
     var isPlaying: Bool
+    var analysis: AudioAnalysis? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -31,7 +49,7 @@ struct LiveBackground: View {
         TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !animate)) { timeline in
             let t = timeline.date.timeIntervalSinceReferenceDate
             let speed = bpm / 120
-            let beat = animate ? BeatClock.pulse(at: t, bpm: bpm) : 0
+            let beat = animate ? BeatClock.live(analysis, fallbackBPM: bpm) : 0
             let amp = energetic ? 0.12 : 0.05
 
             GeometryReader { geo in

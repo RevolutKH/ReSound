@@ -25,12 +25,12 @@ struct NowPlayingView: View {
     private let artSize: CGFloat = 260
     private let spring = Animation.spring(response: 0.42, dampingFraction: 0.74)
 
-    private var bpm: Double { BeatClock.effectiveBPM(player.currentSong?.bpm) }
+    private var bpm: Double { player.effectiveBPM }
     private var accent: Color { player.palette.accent }
 
     var body: some View {
         ZStack {
-            LiveBackground(palette: player.palette, bpm: bpm, isPlaying: player.isPlaying)
+            LiveBackground(palette: player.palette, bpm: bpm, isPlaying: player.isPlaying, analysis: player.analysis)
 
             HiddenVolumeView(controller: volume)
                 .frame(width: 1, height: 1)
@@ -114,7 +114,7 @@ struct NowPlayingView: View {
             }
             Spacer()
             HStack(spacing: 8) {
-                BeatLED(bpm: bpm, isPlaying: player.isPlaying, color: accent)
+                BeatLED(bpm: bpm, isPlaying: player.isPlaying, color: accent, analysis: player.analysis)
                 Text(player.isPlaying ? "LIVE" : "PAUSA")
                     .font(.doto(13, black: true))
                     .tracking(2)
@@ -128,7 +128,7 @@ struct NowPlayingView: View {
 
     private func artwork(_ song: Song) -> some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !player.isPlaying || reduceMotion)) { timeline in
-            let beat = BeatClock.pulse(at: timeline.date.timeIntervalSinceReferenceDate, bpm: bpm)
+            let beat = BeatClock.live(player.analysis, fallbackBPM: bpm)
             let amp = bpm >= 115 ? 0.04 : 0.018
             ArtworkImage(coverArt: song.coverArt, size: 800, cornerRadius: 24)
                 .frame(width: artSize, height: artSize)
@@ -237,7 +237,8 @@ struct NowPlayingView: View {
                     .foregroundStyle(Theme.textTertiary)
             }
 
-            TickScrubBar(fraction: fraction, accent: accent, isDragging: scrubFraction != nil) { value in
+            TickScrubBar(fraction: fraction, accent: accent, isDragging: scrubFraction != nil,
+                         waveform: player.waveform) { value in
                 scrubFraction = value
             } onEnded: { value in
                 player.seek(to: value * duration)
@@ -245,7 +246,7 @@ struct NowPlayingView: View {
             }
 
             HStack {
-                Text(song.bpm.map { "\($0) BPM" } ?? "— BPM")
+                Text(bpmLabel(song))
                 Spacer()
                 Text(song.qualityLabel)
             }
@@ -297,6 +298,13 @@ struct NowPlayingView: View {
             RoundedRectangle(cornerRadius: 28, style: .continuous)
                 .fill(Color.black.opacity(0.38).shadow(.inner(color: .black.opacity(0.6), radius: 8, y: 2)))
         )
+    }
+
+    /// BPM del file, oppure quello riconosciuto ascoltando (con la tilde).
+    private func bpmLabel(_ song: Song) -> String {
+        if let bpm = song.bpm, bpm > 30 { return "\(bpm) BPM" }
+        if let detected = player.detectedBPM { return "~\(detected) BPM" }
+        return "— BPM"
     }
 
     private var repeatLabel: String {
@@ -383,11 +391,12 @@ struct BeatLED: View {
     var bpm: Double
     var isPlaying: Bool
     var color: Color
+    var analysis: AudioAnalysis? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !isPlaying || reduceMotion)) { timeline in
-            let beat = isPlaying ? BeatClock.pulse(at: timeline.date.timeIntervalSinceReferenceDate, bpm: bpm) : 0
+            let beat = isPlaying ? BeatClock.live(analysis, fallbackBPM: bpm) : 0
             Circle()
                 .fill(color)
                 .frame(width: 8, height: 8)
@@ -404,6 +413,8 @@ struct TickScrubBar: View {
     var fraction: Double
     var accent: Color
     var isDragging: Bool
+    /// Forma d'onda: mentre trascini, le tacche diventano la forma del brano.
+    var waveform: [Float]? = nil
     var onChanged: (Double) -> Void
     var onEnded: (Double) -> Void
 
@@ -418,7 +429,15 @@ struct TickScrubBar: View {
                 for i in 0...count {
                     let x = CGFloat(i) * step
                     let major = i % 5 == 0
-                    let tall: CGFloat = isDragging ? (major ? size.height : size.height * 0.72) : size.height * 0.55
+                    let tall: CGFloat
+                    if isDragging, let waveform, !waveform.isEmpty {
+                        let bin = min(Int(x / size.width * CGFloat(waveform.count)), waveform.count - 1)
+                        tall = max(3, CGFloat(waveform[max(bin, 0)]) * size.height)
+                    } else if isDragging {
+                        tall = major ? size.height : size.height * 0.72
+                    } else {
+                        tall = size.height * 0.55
+                    }
                     let y = (size.height - tall) / 2
                     let played = Double(x / size.width) <= fraction
                     context.fill(Path(CGRect(x: x, y: y, width: 2, height: tall)),
@@ -446,7 +465,7 @@ struct TickScrubBar: View {
                     }
             )
         }
-        .frame(height: isDragging ? 40 : 26)
+        .frame(height: isDragging ? 44 : 26)
         .animation(.spring(response: 0.25, dampingFraction: 0.8), value: isDragging)
         .accessibilityElement()
         .accessibilityLabel("Avanzamento del brano")

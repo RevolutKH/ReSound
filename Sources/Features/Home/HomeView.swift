@@ -50,7 +50,7 @@ struct HomeView: View {
             .musicDestinations()
             .sheet(isPresented: $showAccount) {
                 AccountSheet()
-                    .presentationDetents([.medium])
+                    .presentationDetents([.medium, .large])
             }
             .refreshable { await load() }
             .task {
@@ -321,11 +321,26 @@ struct ErrorBanner: View {
 /// Info sul server e pulsante per uscire.
 struct AccountSheet: View {
     @Environment(AppSession.self) private var session
+    @Environment(PlayerController.self) private var player
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
+        @Bindable var player = player
         NavigationStack {
             List {
+                Section("Riproduzione") {
+                    HStack {
+                        Text("Crossfade")
+                        Spacer()
+                        Text(player.crossfadeSeconds == 0 ? "OFF" : "\(Int(player.crossfadeSeconds)) S")
+                            .font(.doto(15, black: true))
+                            .foregroundStyle(Theme.accent)
+                    }
+                    Slider(value: $player.crossfadeSeconds, in: 0...12, step: 1)
+                        .tint(Theme.accent)
+                        .accessibilityLabel("Durata del crossfade")
+                        .accessibilityValue(player.crossfadeSeconds == 0 ? "spento" : "\(Int(player.crossfadeSeconds)) secondi")
+                }
                 Section("Server") {
                     LabeledContent("Tipo", value: serverName)
                     LabeledContent("Utente", value: session.client?.credentials.username ?? "-")

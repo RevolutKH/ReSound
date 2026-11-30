@@ -3,7 +3,8 @@ import MediaPlayer
 import Observation
 import UIKit
 
-/// Il "motore" della musica: coda, riproduzione, schermata di blocco, scrobbling.
+/// Il "motore" della musica: coda, riproduzione con crossfade, buffer dei brani,
+/// analisi del battito, schermata di blocco, scrobbling.
 @MainActor
 @Observable
 final class PlayerController {
@@ -24,8 +25,17 @@ final class PlayerController {
     private(set) var currentArtwork: UIImage?
     /// Colori presi dalla copertina in ascolto.
     private(set) var palette: AlbumPalette = .standard
+    /// Forma d'onda del brano attuale (quando il file è nel buffer).
+    private(set) var waveform: [Float]?
+    /// BPM riconosciuto ascoltando l'audio (se il file non lo dichiara).
+    private(set) var detectedBPM: Int?
     var repeatMode: RepeatMode = .off
     var showFullPlayer = false
+
+    /// Durata del crossfade in secondi (0 = spento).
+    var crossfadeSeconds: Double = 6 {
+        didSet { UserDefaults.standard.set(crossfadeSeconds, forKey: Keys.crossfade) }
+    }
 
     var currentSong: Song? {
         guard let index = currentIndex, queue.indices.contains(index) else { return nil }
@@ -42,20 +52,45 @@ final class PlayerController {
         duration > 0 ? min(max(currentTime / duration, 0), 1) : 0
     }
 
+    /// BPM da mostrare e da usare per le animazioni.
+    var effectiveBPM: Double {
+        if let bpm = currentSong?.bpm, bpm > 30 { return Double(bpm) }
+        if let detectedBPM { return Double(detectedBPM) }
+        return 96
+    }
+
     // MARK: Interni
 
+    private enum Keys { static let crossfade = "player.crossfade" }
+
     @ObservationIgnored var client: SubsonicClient?
-    private let player = AVPlayer()
+    /// L'"orecchio": le animazioni lo leggono per andare a tempo.
+    let analysis = AudioAnalysis()
+
+    private let playerA = AVPlayer()
+    private let playerB = AVPlayer()
+    @ObservationIgnored private var activeIsA = true
+    private var active: AVPlayer { activeIsA ? playerA : playerB }
+    private var standby: AVPlayer { activeIsA ? playerB : playerA }
+
+    @ObservationIgnored private var fadeTask: Task<Void, Never>?
+    @ObservationIgnored private var isCrossfading = false
     @ObservationIgnored private var originalQueue: [Song] = []
-    @ObservationIgnored private var timeObserver: Any?
-    @ObservationIgnored private var statusObservation: NSKeyValueObservation?
+    @ObservationIgnored private var timeObservers: [Any] = []
+    @ObservationIgnored private var statusObservations: [NSKeyValueObservation] = []
     @ObservationIgnored private var tokens: [NSObjectProtocol] = []
     @ObservationIgnored private var scrobbledCurrent = false
     @ObservationIgnored private var isSeeking = false
     @ObservationIgnored private var resumeAfterInterruption = false
+    @ObservationIgnored private var paletteIsEnergetic = false
 
     init() {
-        player.automaticallyWaitsToMinimizeStalling = true
+        if let saved = UserDefaults.standard.object(forKey: Keys.crossfade) as? Double {
+            crossfadeSeconds = saved
+        }
+        for player in [playerA, playerB] {
+            player.automaticallyWaitsToMinimizeStalling = true
+        }
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, policy: .longFormAudio)
         addObservers()
         configureRemoteCommands()
@@ -84,6 +119,7 @@ final class PlayerController {
         guard let index = currentIndex else { play([song]); return }
         queue.insert(song, at: index + 1)
         originalQueue.append(song)
+        prepareBuffer()
     }
 
     /// Mette il brano in fondo alla coda.
@@ -91,6 +127,7 @@ final class PlayerController {
         guard currentIndex != nil else { play([song]); return }
         queue.append(song)
         originalQueue.append(song)
+        prepareBuffer()
     }
 
     func togglePlayPause() {
@@ -100,15 +137,16 @@ final class PlayerController {
     func resume() {
         guard currentSong != nil else { return }
         activateSession()
-        if player.currentItem == nil {
+        if active.currentItem == nil {
             loadCurrent(autoPlay: true)
         } else {
-            player.play()
+            active.play()
         }
     }
 
     func pause() {
-        player.pause()
+        finishCrossfadeNow()
+        active.pause()
     }
 
     func next() {
@@ -135,10 +173,11 @@ final class PlayerController {
     }
 
     func seek(to seconds: Double) {
+        finishCrossfadeNow()
         let target = max(0, seconds)
         currentTime = target
         isSeeking = true
-        player.seek(to: CMTime(seconds: target, preferredTimescale: 600),
+        active.seek(to: CMTime(seconds: target, preferredTimescale: 600),
                     toleranceBefore: .zero,
                     toleranceAfter: .zero) { @Sendable [weak self] _ in
             Task { @MainActor in
@@ -166,6 +205,7 @@ final class PlayerController {
             currentIndex = 0
             shuffle = true
         }
+        prepareBuffer()
     }
 
     func cycleRepeat() {
@@ -183,6 +223,7 @@ final class PlayerController {
         var next = upNext
         next.move(fromOffsets: source, toOffset: destination)
         queue = Array(queue.prefix(index + 1)) + next
+        prepareBuffer()
     }
 
     func removeUpNext(at offsets: IndexSet) {
@@ -194,6 +235,7 @@ final class PlayerController {
         for song in removed {
             if let i = originalQueue.firstIndex(of: song) { originalQueue.remove(at: i) }
         }
+        prepareBuffer()
     }
 
     func clearUpNext() {
@@ -204,8 +246,12 @@ final class PlayerController {
 
     /// Ferma tutto (usato quando esci dall'account).
     func stop() {
-        player.pause()
-        player.replaceCurrentItem(with: nil)
+        cancelCrossfade()
+        for player in [playerA, playerB] {
+            player.pause()
+            player.replaceCurrentItem(with: nil)
+            player.volume = 1
+        }
         queue = []
         originalQueue = []
         currentIndex = nil
@@ -213,31 +259,92 @@ final class PlayerController {
         duration = 0
         currentArtwork = nil
         palette = .standard
+        waveform = nil
+        detectedBPM = nil
         showFullPlayer = false
+        analysis.reset()
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
     }
 
     // MARK: - Caricamento del brano
 
-    private func loadCurrent(autoPlay: Bool) {
-        guard let song = currentSong, let client, let url = client.streamURL(for: song) else { return }
+    /// Crea l'elemento da suonare: dal buffer se il file è già scaricato, altrimenti in streaming.
+    private func makeItem(for song: Song) -> AVPlayerItem? {
+        let url: URL
+        if let local = TrackCache.shared.cachedURL(for: song) {
+            url = local
+        } else if let remote = client?.streamURL(for: song) {
+            url = remote
+        } else {
+            return nil
+        }
+        let item = AVPlayerItem(url: url)
+        let analysis = self.analysis
+        let asset = item.asset
+        Task {
+            if let mix = await AudioTap.audioMix(for: asset, analysis: analysis) {
+                item.audioMix = mix
+            }
+        }
+        return item
+    }
 
+    /// Cambio brano "secco" (tasti, tocco su un brano, inizio riproduzione).
+    private func loadCurrent(autoPlay: Bool) {
+        cancelCrossfade()
+        guard let song = currentSong, let item = makeItem(for: song) else { return }
+        standby.pause()
+        standby.replaceCurrentItem(with: nil)
+        active.volume = 1
+        active.replaceCurrentItem(with: item)
+        if autoPlay {
+            activateSession()
+            active.play()
+        }
+        trackDidChange(to: song)
+    }
+
+    private func trackDidChange(to song: Song) {
         scrobbledCurrent = false
         currentTime = 0
         duration = Double(song.duration ?? 0)
-
-        let item = AVPlayerItem(url: url)
-        player.replaceCurrentItem(with: item)
-        if autoPlay {
-            activateSession()
-            player.play()
-        }
-
+        waveform = nil
+        detectedBPM = nil
+        analysis.reset()
         updateNowPlaying()
         loadArtwork(for: song)
+        prepareBuffer()
+
+        if let client {
+            Task { try? await client.scrobble(id: song.id, submission: false) }
+        }
+    }
+
+    /// Buffer: scarica il brano attuale e i 3 successivi, cancella il resto.
+    /// Quando il brano attuale è scaricato, calcola la sua forma d'onda.
+    private func prepareBuffer() {
+        guard let client, let index = currentIndex, let current = currentSong else { return }
+        let upcoming = (1...3).compactMap { queue[safe: index + $0] }
+        let previous = queue[safe: index - 1]
+        var keep = Set(upcoming.map(\.id))
+        keep.insert(current.id)
+        if let previous { keep.insert(previous.id) }
+
+        let currentURL = client.streamURL(for: current)
+        let upcomingDownloads: [(Song, URL)] = upcoming.compactMap { song in
+            client.streamURL(for: song).map { (song, $0) }
+        }
 
         Task {
-            try? await client.scrobble(id: song.id, submission: false)
+            await TrackCache.shared.trim(keeping: keep)
+            if let currentURL, let file = await TrackCache.shared.ensure(current, from: currentURL),
+               self.currentSong?.id == current.id {
+                let wave = await WaveformStore.shared.waveform(for: current.id, file: file)
+                if self.currentSong?.id == current.id { self.waveform = wave }
+            }
+            for (song, url) in upcomingDownloads {
+                _ = await TrackCache.shared.ensure(song, from: url)
+            }
         }
     }
 
@@ -246,7 +353,7 @@ final class PlayerController {
 
         if !userInitiated && repeatMode == .one {
             seek(to: 0)
-            player.play()
+            active.play()
             return
         }
 
@@ -258,10 +365,79 @@ final class PlayerController {
             loadCurrent(autoPlay: true)
         } else if !userInitiated {
             // Fine della coda: si ferma all'inizio dell'ultimo brano
-            player.pause()
+            active.pause()
             seek(to: 0)
         }
     }
+
+    // MARK: - Crossfade
+
+    /// Negli ultimi secondi del brano parte il successivo sull'altro lettore
+    /// e i volumi si incrociano.
+    private func startCrossfadeIfNeeded() {
+        guard crossfadeSeconds > 0, !isCrossfading, !isSeeking, repeatMode != .one, isPlaying,
+              let index = currentIndex, duration > crossfadeSeconds * 2 + 5 else { return }
+        let remaining = duration - currentTime
+        guard remaining <= crossfadeSeconds, remaining > 0.6 else { return }
+
+        let nextIndex: Int
+        if index + 1 < queue.count {
+            nextIndex = index + 1
+        } else if repeatMode == .all {
+            nextIndex = 0
+        } else {
+            return
+        }
+        let nextSong = queue[nextIndex]
+        guard let item = makeItem(for: nextSong) else { return }
+
+        isCrossfading = true
+        let outgoing = active
+        let incoming = standby
+        incoming.volume = 0
+        incoming.replaceCurrentItem(with: item)
+        incoming.play()
+        activeIsA.toggle()
+        currentIndex = nextIndex
+        trackDidChange(to: nextSong)
+
+        let seconds = min(crossfadeSeconds, remaining)
+        fadeTask = Task {
+            let steps = 40
+            for step in 1...steps {
+                try? await Task.sleep(for: .seconds(seconds / Double(steps)))
+                if Task.isCancelled { return }
+                // Curva "a potenza costante": il volume totale non cala a metà.
+                let p = Double(step) / Double(steps)
+                incoming.volume = Float(sin(p * .pi / 2))
+                outgoing.volume = Float(cos(p * .pi / 2))
+            }
+            outgoing.pause()
+            outgoing.replaceCurrentItem(with: nil)
+            outgoing.volume = 1
+            incoming.volume = 1
+            self.isCrossfading = false
+            self.fadeTask = nil
+        }
+    }
+
+    /// Chiude subito il crossfade in corso: resta solo il brano nuovo, a volume pieno.
+    private func finishCrossfadeNow() {
+        guard isCrossfading else { return }
+        fadeTask?.cancel()
+        fadeTask = nil
+        standby.pause()
+        standby.replaceCurrentItem(with: nil)
+        standby.volume = 1
+        active.volume = 1
+        isCrossfading = false
+    }
+
+    private func cancelCrossfade() {
+        finishCrossfadeNow()
+    }
+
+    // MARK: - Copertina e colori
 
     private func loadArtwork(for song: Song) {
         currentArtwork = nil
@@ -273,29 +449,45 @@ final class PlayerController {
             let image = await ArtworkCache.shared.image(key: key, url: url)
             guard self.currentSong?.id == song.id else { return }
             self.currentArtwork = image
-            if let image {
-                let energetic = BeatClock.effectiveBPM(song.bpm) >= 115
-                let palette = await Task.detached(priority: .userInitiated) {
-                    AlbumPalette.make(from: image, energetic: energetic)
-                }.value
-                if self.currentSong?.id == song.id { self.palette = palette }
-            }
+            await self.updatePalette(energetic: self.effectiveBPM >= 115)
             self.updateNowPlaying()
         }
+    }
+
+    private func updatePalette(energetic: Bool) async {
+        guard let image = currentArtwork, let songId = currentSong?.id else { return }
+        paletteIsEnergetic = energetic
+        let palette = await Task.detached(priority: .userInitiated) {
+            AlbumPalette.make(from: image, energetic: energetic)
+        }.value
+        if currentSong?.id == songId { self.palette = palette }
     }
 
     private func activateSession() {
         try? AVAudioSession.sharedInstance().setActive(true)
     }
 
-    // MARK: - Avanzamento e scrobbling
+    // MARK: - Avanzamento, BPM riconosciuto e scrobbling
 
     private func handleTick(_ seconds: Double) {
         guard !isSeeking, seconds.isFinite else { return }
         currentTime = seconds
 
-        if let itemDuration = player.currentItem?.duration.seconds, itemDuration.isFinite, itemDuration > 0 {
+        if let itemDuration = active.currentItem?.duration.seconds, itemDuration.isFinite, itemDuration > 0 {
             duration = itemDuration
+        }
+
+        // BPM riconosciuto dall'orecchio
+        let snapshot = analysis.snapshot()
+        if snapshot.bpm > 0 {
+            let rounded = Int(snapshot.bpm.rounded())
+            if detectedBPM != rounded { detectedBPM = rounded }
+            // Se il brano si rivela energico (o calmo), i colori si adeguano.
+            let energetic = effectiveBPM >= 115
+            if energetic != paletteIsEnergetic, currentSong?.bpm == nil {
+                paletteIsEnergetic = energetic
+                Task { await updatePalette(energetic: energetic) }
+            }
         }
 
         // Regola classica: conta l'ascolto dopo metà brano o 4 minuti
@@ -304,29 +496,36 @@ final class PlayerController {
             scrobbledCurrent = true
             Task { try? await client.scrobble(id: song.id, submission: true) }
         }
+
+        startCrossfadeIfNeeded()
     }
 
     // MARK: - Osservatori
 
     private func addObservers() {
-        timeObserver = player.addPeriodicTimeObserver(
-            forInterval: CMTime(seconds: 0.5, preferredTimescale: 600),
-            queue: .main
-        ) { @Sendable [weak self] time in
-            let seconds = time.seconds
-            MainActor.assumeIsolated {
-                self?.handleTick(seconds)
+        for player in [playerA, playerB] {
+            let observer = player.addPeriodicTimeObserver(
+                forInterval: CMTime(seconds: 0.25, preferredTimescale: 600),
+                queue: .main
+            ) { @Sendable [weak self, weak player] time in
+                let seconds = time.seconds
+                MainActor.assumeIsolated {
+                    guard let self, let player, player === self.active else { return }
+                    self.handleTick(seconds)
+                }
             }
-        }
+            timeObservers.append(observer)
 
-        statusObservation = player.observe(\.timeControlStatus, options: [.initial, .new]) { @Sendable [weak self] player, _ in
-            let status = player.timeControlStatus
-            Task { @MainActor in
-                guard let self else { return }
-                self.isPlaying = status != .paused
-                self.isBuffering = status == .waitingToPlayAtSpecifiedRate
-                self.updateNowPlaying()
+            let observation = player.observe(\.timeControlStatus, options: [.initial, .new]) { @Sendable [weak self] observed, _ in
+                let status = observed.timeControlStatus
+                Task { @MainActor in
+                    guard let self, observed === self.active else { return }
+                    self.isPlaying = status != .paused
+                    self.isBuffering = status == .waitingToPlayAtSpecifiedRate
+                    self.updateNowPlaying()
+                }
             }
+            statusObservations.append(observation)
         }
 
         let center = NotificationCenter.default
@@ -335,7 +534,7 @@ final class PlayerController {
                                          object: nil, queue: .main) { @Sendable [weak self] note in
             let item = note.object as? AVPlayerItem
             MainActor.assumeIsolated {
-                guard let self, item === self.player.currentItem else { return }
+                guard let self, let item, item === self.active.currentItem else { return }
                 self.advance(userInitiated: false)
             }
         })
@@ -367,6 +566,7 @@ final class PlayerController {
         switch type {
         case .began:
             resumeAfterInterruption = isPlaying
+            finishCrossfadeNow()
         case .ended:
             let options = AVAudioSession.InterruptionOptions(rawValue: optionsValue ?? 0)
             if options.contains(.shouldResume) && resumeAfterInterruption {
