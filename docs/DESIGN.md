@@ -85,3 +85,10 @@ Concentriamoci. · Caffè e cassa dritta? · Vai di {artista} · Oggi {genere}? 
 - Pagina podcast: gli ascoltati sono nascosti (tasto ASCOLTATI con LED per mostrarli); menu: segna tutti ascoltati / da ascoltare; tieni premuto: «questo e i precedenti».
 - SALTA INIZIO / SALTA FINALE per ogni podcast (passi da 5 s, max 10 min). Il salto finale segna l'episodio come ascoltato e passa al successivo.
 - Le pubblicità in mezzo all'episodio non si possono riconoscere in modo affidabile (non c'è un archivio aperto come SponsorBlock per i podcast).
+
+## Riprendi ovunque e profili (fatto)
+- La coda (finestra di ~200 brani attorno a quello attuale), il brano e il punto si salvano su Navidrome (savePlayQueue): al cambio brano, alla pausa, ogni 30 s e quando l'app esce.
+- All'avvio e tornando nell'app (se non sta suonando) si riprende la coda dal server, in pausa al punto giusto: vale anche se hai ascoltato dal sito di Navidrome o da un altro dispositivo.
+- Gli episodi dei podcast non vanno sul server (hanno il loro punto salvato sul telefono). La radio non si salva.
+- Profili: più utenti di Navidrome sul telefono; in Impostazioni › PROFILI tocchi per cambiare (LED verde = in uso), + AGGIUNGI PROFILO, tieni premuto per togliere. Radio e podcast in comune.
+- Schermata di blocco animata anche per la radio: logo su targhetta chiara + sfondo con i colori del logo.

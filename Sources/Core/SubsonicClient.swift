@@ -171,6 +171,31 @@ final class SubsonicClient {
         return playlist
     }
 
+    // MARK: - Riprendi ovunque
+
+    /// Salva sul server coda, brano attuale e punto raggiunto (in millisecondi).
+    func savePlayQueue(ids: [String], current: String, positionMs: Int) async throws {
+        var query = ids.map { URLQueryItem(name: "id", value: $0) }
+        query.append(URLQueryItem(name: "current", value: current))
+        query.append(URLQueryItem(name: "position", value: String(positionMs)))
+        _ = try await request("savePlayQueue", query: query, as: ServerInfo.self)
+    }
+
+    /// La coda salvata (da questa app o da un altro dispositivo).
+    func playQueue() async throws -> SavedPlayQueue? {
+        let response = try await request("getPlayQueue", as: PlayQueueResponse.self)
+        guard let queue = response.playQueue, let songs = queue.entry, !songs.isEmpty else { return nil }
+        return SavedPlayQueue(songs: songs, currentId: queue.current,
+                              position: (queue.position ?? 0) / 1000,
+                              changed: queue.changed.flatMap(Self.parseDate))
+    }
+
+    private static func parseDate(_ text: String) -> Date? {
+        let precise = ISO8601DateFormatter()
+        precise.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return precise.date(from: text) ?? ISO8601DateFormatter().date(from: text)
+    }
+
     // MARK: - Ricerca, preferiti, casuali
 
     func search(_ query: String,

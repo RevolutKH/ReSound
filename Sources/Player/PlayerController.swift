@@ -110,6 +110,11 @@ final class PlayerController {
     @ObservationIgnored private var resumeObservation: NSKeyValueObservation?
     /// Il salto dei titoli di coda è già avvenuto per questo episodio.
     @ObservationIgnored private var outroSkipped = false
+    @ObservationIgnored private var queueSaveTask: Task<Void, Never>?
+    @ObservationIgnored private var leavingTask: UIBackgroundTaskIdentifier = .invalid
+    /// Quando abbiamo salvato la coda l'ultima volta, e a che punto del brano.
+    @ObservationIgnored private var lastQueueSave: Date = .distantPast
+    @ObservationIgnored private var lastQueueSync: Double = 0
     /// Copertina animata della schermata di blocco: dati, anteprima e brano a cui si riferisce.
     @ObservationIgnored private var lockArtworkInput: LockScreenArtwork.Input?
     @ObservationIgnored private var lockPreview: UIImage?
@@ -458,7 +463,10 @@ final class PlayerController {
             let palette = await Task.detached(priority: .userInitiated) {
                 AlbumPalette.make(from: image, energetic: true)
             }.value
-            if self.station?.id == station.id { self.palette = palette }
+            if self.station?.id == station.id {
+                self.palette = palette
+                self.prepareLockArtwork()
+            }
             self.updateNowPlaying()
         }
     }
@@ -482,7 +490,8 @@ final class PlayerController {
     }
 
     /// Cambio brano "secco" (tasti, tocco su un brano, inizio riproduzione).
-    private func loadCurrent(autoPlay: Bool) {
+    /// startAt: punto da cui partire (es. coda ripresa dal server).
+    private func loadCurrent(autoPlay: Bool, startAt: Double? = nil) {
         cancelCrossfade()
         guard let song = currentSong, let item = makeItem(for: song) else { return }
         standby.pause()
@@ -491,16 +500,20 @@ final class PlayerController {
         active.replaceCurrentItem(with: item)
         resumeObservation = nil
         isSeeking = false
-        if song.isPodcast {
+        var resumeAt = startAt ?? 0
+        if startAt == nil, song.isPodcast {
             // Riprende dal punto salvato; se non c'è, salta l'inizio impostato per quel podcast.
             let progress = PodcastProgress.shared
             let saved = progress.isListened(song.id) ? 0 : progress.position(song.id)
             let intro = Double(progress.skipStart(for: song.podcastFeed))
-            let resumeAt = saved > 15 ? saved : intro
-            if resumeAt > 1 {
-                // Il salto funziona solo quando l'episodio è pronto: si aspetta quel momento.
+            resumeAt = saved > 15 ? saved : intro
+        }
+        do {
+            let target = resumeAt
+            if target > 1 {
+                // Il salto funziona solo quando il brano è pronto: si aspetta quel momento.
                 isSeeking = true
-                currentTime = resumeAt
+                currentTime = target
                 resumeObservation = item.observe(\.status, options: [.initial, .new]) { @Sendable [weak self] observed, _ in
                     let status = observed.status
                     Task { @MainActor in
@@ -508,7 +521,7 @@ final class PlayerController {
                         switch status {
                         case .readyToPlay:
                             self.resumeObservation = nil
-                            self.seek(to: resumeAt)
+                            self.seek(to: target)
                         case .failed:
                             self.resumeObservation = nil
                             self.isSeeking = false
@@ -523,12 +536,13 @@ final class PlayerController {
             activateSession()
             active.play()
         }
-        trackDidChange(to: song)
+        trackDidChange(to: song, startTime: resumeAt > 1 ? resumeAt : 0, announce: autoPlay)
     }
 
-    private func trackDidChange(to song: Song) {
+    /// announce = avvisa Last.fm che sta suonando (no quando la coda è solo ripresa, in pausa).
+    private func trackDidChange(to song: Song, startTime: Double = 0, announce: Bool = true) {
         scrobbledCurrent = false
-        currentTime = 0
+        currentTime = startTime
         duration = Double(song.duration ?? 0)
         trackAnalysis = nil
         analysisStatus = song.isPodcast ? "" : "SCARICO"
@@ -539,9 +553,71 @@ final class PlayerController {
         loadArtwork(for: song)
         prepareBuffer()
 
-        if let client, !song.isPodcast {
+        if let client, !song.isPodcast, announce {
             Task { try? await client.scrobble(id: song.id, submission: false) }
         }
+        if !song.isPodcast { scheduleQueueSave() }
+    }
+
+    // MARK: - Riprendi ovunque (coda salvata su Navidrome)
+
+    /// Salva la coda fra qualche secondo (le modifiche ravvicinate diventano un solo salvataggio).
+    private func scheduleQueueSave(after seconds: Double = 2) {
+        queueSaveTask?.cancel()
+        queueSaveTask = Task {
+            try? await Task.sleep(for: .seconds(seconds))
+            guard !Task.isCancelled else { return }
+            await self.saveQueueNow()
+        }
+    }
+
+    /// Salva subito coda, brano e punto raggiunto sul server.
+    func saveQueueNow() async {
+        guard let client, station == nil, let index = currentIndex, let current = currentSong,
+              !current.isPodcast else { return }
+        // Una finestra attorno al brano attuale (gli episodi dei podcast non stanno sul server).
+        let window = queue[max(0, index - 20)..<min(queue.count, index + 180)].filter { !$0.isPodcast }
+        guard !window.isEmpty else { return }
+        let position = Int(max(playbackTime(), 0) * 1000)
+        lastQueueSave = Date()
+        lastQueueSync = playbackTime()
+        try? await client.savePlayQueue(ids: window.map(\.id), current: current.id, positionMs: position)
+    }
+
+    /// L'app va in secondo piano: chiede a iOS qualche secondo per finire il salvataggio.
+    func saveQueueOnLeaving() {
+        endLeavingTask()
+        leavingTask = UIApplication.shared.beginBackgroundTask { [weak self] in
+            self?.endLeavingTask()
+        }
+        Task {
+            await self.saveQueueNow()
+            self.endLeavingTask()
+        }
+    }
+
+    private func endLeavingTask() {
+        guard leavingTask != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(leavingTask)
+        leavingTask = .invalid
+    }
+
+    /// Riprende la coda salvata sul server: all'avvio, o se nel frattempo hai ascoltato da un altro dispositivo.
+    /// Non parte da sola: resta in pausa al punto giusto.
+    func restoreFromServer() async {
+        guard let client, station == nil, !isPlaying else { return }
+        guard let saved = try? await client.playQueue() else { return }
+        // Se l'ultimo salvataggio è nostro, non c'è niente di nuovo.
+        if let changed = saved.changed, changed <= lastQueueSave.addingTimeInterval(5) { return }
+        guard !isPlaying, station == nil else { return }
+        let index = saved.songs.firstIndex { $0.id == saved.currentId } ?? 0
+        if currentSong?.id == saved.songs[index].id, abs(playbackTime() - saved.position) < 5 { return }
+        originalQueue = saved.songs
+        queue = saved.songs
+        shuffle = false
+        currentIndex = index
+        lastQueueSave = Date()
+        loadCurrent(autoPlay: false, startAt: saved.position)
     }
 
     /// Buffer: scarica il brano attuale e i 3 successivi, cancella il resto.
@@ -731,29 +807,46 @@ final class PlayerController {
 
     // MARK: - Copertina animata della schermata di blocco
 
+    /// Cosa è in ascolto adesso (brano, episodio o stazione), per abbinare la copertina animata.
+    private var currentMediaId: String? {
+        if let station { return "radio-" + station.id }
+        return currentSong?.id
+    }
+
     /// Prepara l'anteprima (primo fotogramma); il video vero si crea solo quando iOS lo chiede.
+    /// Per la radio si usa il logo della stazione su una targhetta chiara.
     private func prepareLockArtwork() {
-        guard AppSettings.animationsEnabled, let song = currentSong, let image = currentArtwork else { return }
-        let key = song.coverArt ?? song.artworkURL?.absoluteString ?? song.id
-        let id = LockScreenArtwork.artworkID(key: key, energetic: paletteIsEnergetic)
+        guard AppSettings.animationsEnabled, let image = currentArtwork, let mediaId = currentMediaId else { return }
+        let isRadio = station != nil
+        let key: String
+        if let station {
+            key = "radio-" + station.id
+        } else if let song = currentSong {
+            key = song.coverArt ?? song.artworkURL?.absoluteString ?? song.id
+        } else {
+            return
+        }
+        let id = LockScreenArtwork.artworkID(key: key, energetic: isRadio || paletteIsEnergetic)
         if id == lockArtworkInput?.artworkID, lockPreview != nil {
-            // Stesso album: si riusa quella già pronta.
-            lockArtworkSongId = song.id
+            // Stesso album (o stessa stazione): si riusa quella già pronta.
+            lockArtworkSongId = mediaId
             updateNowPlaying()
             return
         }
-        let input = LockScreenArtwork.Input(artworkID: id, cover: image,
-                                            colors: palette.colors.map { UIColor($0) })
-        let songId = song.id
+        let colors = palette.colors.map { UIColor($0) }
         Task {
-            let preview = await Task.detached(priority: .userInitiated) {
-                LockScreenArtwork.preview(for: input)
+            let result = await Task.detached(priority: .userInitiated) { () -> (LockScreenArtwork.Input, UIImage)? in
+                let cover = isRadio ? LockScreenArtwork.logoPlate(image) : image
+                let input = LockScreenArtwork.Input(artworkID: id, cover: cover, colors: colors)
+                guard let preview = LockScreenArtwork.preview(for: input) else { return nil }
+                return (input, preview)
             }.value
-            guard self.currentSong?.id == songId, let preview else { return }
+            guard self.currentMediaId == mediaId, let result else { return }
+            let (input, preview) = result
             self.lockArtworkInput = input
             self.lockPreview = preview
             self.lockArtworkObject = nil
-            self.lockArtworkSongId = songId
+            self.lockArtworkSongId = mediaId
             self.updateNowPlaying()
         }
     }
@@ -762,7 +855,7 @@ final class PlayerController {
     private func lockAnimatedArtwork() -> AnyObject? {
         guard #available(iOS 26.0, *), AppSettings.animationsEnabled,
               let input = lockArtworkInput, let preview = lockPreview,
-              lockArtworkSongId == currentSong?.id else { return nil }
+              lockArtworkSongId == currentMediaId else { return nil }
         if let existing = lockArtworkObject { return existing }
         let artwork = Self.makeAnimatedArtwork(input: input, preview: preview)
         lockArtworkObject = artwork
@@ -797,6 +890,11 @@ final class PlayerController {
                 advance(userInitiated: false)
                 return
             }
+        }
+
+        if let song = currentSong, !song.isPodcast, isPlaying, abs(seconds - lastQueueSync) >= 30 {
+            lastQueueSync = seconds
+            scheduleQueueSave(after: 0)
         }
 
         if let song = currentSong, song.isPodcast, abs(seconds - lastPodcastSave) >= 5 {
@@ -876,7 +974,10 @@ final class PlayerController {
                     self.isPlaying = status != .paused
                     self.isBuffering = status == .waitingToPlayAtSpecifiedRate
                     self.updateNowPlaying()
-                    if status == .paused { self.savePodcastPosition() }
+                    if status == .paused {
+                        self.savePodcastPosition()
+                        self.scheduleQueueSave(after: 0.5)
+                    }
                 }
             }
             statusObservations.append(observation)
@@ -1000,6 +1101,11 @@ final class PlayerController {
             ]
             if let image = currentArtwork {
                 info[MPMediaItemPropertyArtwork] = Self.makeArtwork(image)
+            }
+            if #available(iOS 26.0, *),
+               MPNowPlayingInfoCenter.supportedAnimatedArtworkKeys.contains(MPNowPlayingInfoProperty3x4AnimatedArtwork),
+               let animated = lockAnimatedArtwork() {
+                info[MPNowPlayingInfoProperty3x4AnimatedArtwork] = animated
             }
             infoCenter.nowPlayingInfo = info
             return

@@ -16,6 +16,8 @@ struct SettingsView: View {
     @State private var offsetMs = 0
     @State private var outputName = ""
     @State private var confirmLogout = false
+    @State private var showAddProfile = false
+    @State private var switching = false
 
     var body: some View {
         @Bindable var player = player
@@ -24,11 +26,16 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 26) {
                 header
 
-                section("PROFILO") {
-                    infoRow("Utente", session.client?.credentials.username ?? "-")
+                section("PROFILI") {
+                    ForEach(session.accounts) { account in
+                        profileRow(account)
+                    }
                     infoRow("Server", serverName)
-                    infoRow("Indirizzo", session.client?.credentials.url.absoluteString ?? "-")
-                    wideKey("ESCI DALL'ACCOUNT", led: Color(hex: 0xFF5C5C)) { confirmLogout = true }
+                    wideKey("AGGIUNGI PROFILO", led: Theme.ledGreen) { showAddProfile = true }
+                    wideKey("ESCI DA QUESTO PROFILO", led: Color(hex: 0xFF5C5C)) { confirmLogout = true }
+                    Text("Ogni profilo ha la sua musica e la sua coda su Navidrome. Radio e podcast sono in comune su questo telefono.")
+                        .font(.doto(11))
+                        .foregroundStyle(Theme.textTertiary)
                 }
 
                 section("RIPRODUZIONE") {
@@ -136,7 +143,10 @@ struct SettingsView: View {
             offsetMs = player.beatOffsetMilliseconds
             outputName = player.audioOutputName
         }
-        .confirmationDialog("Vuoi uscire dall'account?", isPresented: $confirmLogout, titleVisibility: .visible) {
+        .sheet(isPresented: $showAddProfile) {
+            LoginView(onAdded: { showAddProfile = false })
+        }
+        .confirmationDialog("Vuoi uscire da questo profilo?", isPresented: $confirmLogout, titleVisibility: .visible) {
             Button("Esci", role: .destructive) {
                 dismiss()
                 session.logout()
@@ -155,6 +165,52 @@ struct SettingsView: View {
             Spacer()
             HardKey(accessibilityLabel: "Chiudi impostazioni", action: { dismiss() }) {
                 GlyphView(glyph: .close, size: 18)
+            }
+        }
+    }
+
+    /// Riga di un profilo: tocca per passare a quell'utente. LED verde = in uso.
+    private func profileRow(_ account: AppSession.Account) -> some View {
+        let isCurrent = account.id == session.currentAccountId
+        return Button {
+            guard !isCurrent, !switching else { return }
+            switching = true
+            Task {
+                await session.switchTo(account)
+                switching = false
+                Haptics.play(.medium)
+            }
+        } label: {
+            HStack(spacing: 12) {
+                LED(on: isCurrent, color: Theme.ledGreen, size: 7)
+                Text(String(account.username.prefix(1)).uppercased())
+                    .font(.doto(18, black: true))
+                    .frame(width: 36, height: 36)
+                    .background(Circle().fill(isCurrent ? Theme.accent.opacity(0.25) : Theme.surface))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(account.username)
+                        .font(.doto(15, black: true))
+                        .foregroundStyle(isCurrent ? Theme.accent : Theme.ink)
+                    Text(account.url.host ?? account.url.absoluteString)
+                        .font(.doto(11))
+                        .foregroundStyle(Theme.textTertiary)
+                        .lineLimit(1)
+                }
+                Spacer()
+                if isCurrent {
+                    Text("IN USO").font(.doto(10, black: true)).foregroundStyle(Theme.textTertiary)
+                } else if switching {
+                    ProgressView().controlSize(.small).tint(Theme.ink)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            if !isCurrent {
+                Button(role: .destructive) { session.remove(account) } label: {
+                    Label("Togli questo profilo", systemImage: "person.crop.circle.badge.minus")
+                }
             }
         }
     }

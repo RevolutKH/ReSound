@@ -26,6 +26,22 @@ enum LockScreenArtwork {
         "resound-\(version)-\(key)-\(energetic ? "e" : "c")"
     }
 
+    /// Logo della radio su una targhetta chiara quadrata (i loghi sono spesso scuri o trasparenti).
+    static func logoPlate(_ logo: UIImage) -> UIImage {
+        let side: CGFloat = 640
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format).image { _ in
+            UIColor(red: 0xF4 / 255, green: 0xEE / 255, blue: 0xF8 / 255, alpha: 1).setFill()
+            UIRectFill(CGRect(x: 0, y: 0, width: side, height: side))
+            let box = side * 0.72
+            let ratio = min(box / max(logo.size.width, 1), box / max(logo.size.height, 1))
+            let size = CGSize(width: logo.size.width * ratio, height: logo.size.height * ratio)
+            logo.draw(in: CGRect(x: (side - size.width) / 2, y: (side - size.height) / 2,
+                                 width: size.width, height: size.height))
+        }
+    }
+
     // MARK: Anteprima (primo fotogramma)
 
     static func preview(for input: Input) -> UIImage? {

@@ -2,6 +2,8 @@ import SwiftUI
 
 struct LoginView: View {
     @Environment(AppSession.self) private var session
+    /// Se c'è, la schermata serve ad aggiungere un profilo: alla fine si chiude.
+    var onAdded: (() -> Void)? = nil
 
     @State private var address = ""
     @State private var username = ""
@@ -27,7 +29,7 @@ struct LoginView: View {
                         Text("Re:Sound")
                             .font(.doto(38, black: true))
                             .foregroundStyle(.white)
-                        Text("Collegati al tuo server Navidrome")
+                        Text(onAdded == nil ? "Collegati al tuo server Navidrome" : "Aggiungi un profilo")
                             .font(.doto(15))
                             .foregroundStyle(Theme.textSecondary)
                     }
@@ -108,7 +110,7 @@ struct LoginView: View {
         .animation(.spring(duration: 0.35), value: errorMessage)
         .onAppear {
             if address.isEmpty { address = session.lastURL }
-            if username.isEmpty { username = session.lastUser }
+            if username.isEmpty, onAdded == nil { username = session.lastUser }
         }
     }
 
@@ -120,6 +122,7 @@ struct LoginView: View {
         Task {
             do {
                 try await session.login(address: address, username: username, password: password)
+                onAdded?()
             } catch {
                 errorMessage = error.localizedDescription
             }

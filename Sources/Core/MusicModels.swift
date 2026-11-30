@@ -325,3 +325,41 @@ struct TopSongsResponse: SubsonicBody {
     let topSongs: Container?
 }
 
+
+// MARK: - Coda salvata sul server ("riprendi ovunque")
+
+struct PlayQueueResponse: SubsonicBody {
+    struct Queue: Decodable {
+        let current: String?
+        let position: Double?
+        let changed: String?
+        let entry: [Song]?
+
+        enum CodingKeys: String, CodingKey { case current, position, changed, entry }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            if let text = try? c.decodeIfPresent(String.self, forKey: .current) {
+                current = text
+            } else if let number = try? c.decodeIfPresent(Int.self, forKey: .current) {
+                current = String(number)
+            } else {
+                current = nil
+            }
+            position = try? c.decodeIfPresent(Double.self, forKey: .position)
+            changed = try? c.decodeIfPresent(String.self, forKey: .changed)
+            entry = try? c.decodeIfPresent([Song].self, forKey: .entry)
+        }
+    }
+    let status: String
+    let error: SubsonicAPIError?
+    let playQueue: Queue?
+}
+
+/// La coda come l'ha salvata l'ultimo dispositivo.
+struct SavedPlayQueue {
+    let songs: [Song]
+    let currentId: String?
+    let position: Double
+    let changed: Date?
+}

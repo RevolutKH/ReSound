@@ -12,9 +12,21 @@ final class AppSession {
     }
 
     private enum Keys {
+        // Vecchio accesso singolo (prima dei profili): viene convertito nel primo profilo.
         static let url = "server.url"
         static let user = "server.user"
         static let password = "server.password"
+        // Profili
+        static let accounts = "accounts.list"
+        static let current = "accounts.current"
+        static func passwordKey(_ id: String) -> String { "password." + id }
+    }
+
+    /// Un profilo: un utente di Navidrome salvato sul telefono.
+    struct Account: Codable, Identifiable, Hashable {
+        let id: String
+        var url: URL
+        var username: String
     }
 
     var state: State = .checking
@@ -22,6 +34,11 @@ final class AppSession {
         didSet { player.client = client }
     }
     var serverInfo: ServerInfo?
+
+    /// Profili salvati e quello in uso.
+    private(set) var accounts: [Account] = []
+    private(set) var currentAccountId: String?
+    var currentAccount: Account? { accounts.first { $0.id == currentAccountId } }
 
     /// Il lettore musicale (unico per tutta l'app).
     let player = PlayerController()
@@ -39,54 +56,127 @@ final class AppSession {
     var starOverrides: [String: Bool] = [:]
 
     /// Ultimi dati usati, per precompilare il login.
-    var lastURL: String { UserDefaults.standard.string(forKey: Keys.url) ?? "" }
-    var lastUser: String { UserDefaults.standard.string(forKey: Keys.user) ?? "" }
+    var lastURL: String { currentAccount?.url.absoluteString ?? accounts.first?.url.absoluteString ?? "" }
+    var lastUser: String { currentAccount?.username ?? "" }
 
-    /// All'avvio: se ci sono credenziali salvate, entra subito.
+    /// All'avvio: se c'è un profilo salvato, entra subito e riprende la coda dal server.
     func restore() async {
-        let defaults = UserDefaults.standard
-        guard
-            let urlString = defaults.string(forKey: Keys.url),
-            let url = URL(string: urlString),
-            let user = defaults.string(forKey: Keys.user),
-            let password = KeychainStore.load(account: Keys.password)
-        else {
+        loadAccounts()
+        migrateOldLogin()
+        guard let account = currentAccount ?? accounts.first,
+              let password = KeychainStore.load(account: Keys.passwordKey(account.id)) else {
             state = .loggedOut
             return
         }
-
-        let client = SubsonicClient(credentials: ServerCredentials(url: url, username: user, password: password))
-        self.client = client
-        state = .loggedIn
-        serverInfo = try? await client.ping()
+        await activate(account, password: password)
     }
 
-    /// Prova a collegarsi; se funziona salva i dati.
+    /// Prova a collegarsi; se funziona salva il profilo (o lo aggiorna) e lo usa.
     func login(address: String, username: String, password: String) async throws {
         guard let url = Self.normalize(address) else {
             throw SubsonicError.invalidURL
         }
         let user = username.trimmingCharacters(in: .whitespacesAndNewlines)
         let client = SubsonicClient(credentials: ServerCredentials(url: url, username: user, password: password))
-        let info = try await client.ping()
+        _ = try await client.ping()
 
-        let defaults = UserDefaults.standard
-        defaults.set(url.absoluteString, forKey: Keys.url)
-        defaults.set(user, forKey: Keys.user)
-        KeychainStore.save(password, account: Keys.password)
-
-        self.client = client
-        self.serverInfo = info
-        state = .loggedIn
+        let account: Account
+        if let existing = accounts.first(where: { $0.url == url && $0.username.lowercased() == user.lowercased() }) {
+            account = existing
+        } else {
+            account = Account(id: UUID().uuidString, url: url, username: user)
+            accounts.append(account)
+        }
+        KeychainStore.save(password, account: Keys.passwordKey(account.id))
+        saveAccounts()
+        await leaveCurrentProfile()
+        await activate(account, password: password)
     }
 
+    /// Passa a un altro profilo: salva la coda di chi esce, poi carica quella di chi entra.
+    func switchTo(_ account: Account) async {
+        guard account.id != currentAccountId,
+              let password = KeychainStore.load(account: Keys.passwordKey(account.id)) else { return }
+        await leaveCurrentProfile()
+        await activate(account, password: password)
+    }
+
+    /// Esce dal profilo in uso e lo toglie dal telefono. Se ce ne sono altri, passa al primo.
     func logout() {
+        guard let id = currentAccountId else { return }
         player.stop()
         starOverrides = [:]
-        KeychainStore.delete(account: Keys.password)
+        KeychainStore.delete(account: Keys.passwordKey(id))
+        accounts.removeAll { $0.id == id }
+        currentAccountId = nil
         client = nil
         serverInfo = nil
-        state = .loggedOut
+        saveAccounts()
+        if let next = accounts.first, let password = KeychainStore.load(account: Keys.passwordKey(next.id)) {
+            Task { await activate(next, password: password) }
+        } else {
+            state = .loggedOut
+        }
+    }
+
+    /// Toglie un profilo che non è in uso.
+    func remove(_ account: Account) {
+        guard account.id != currentAccountId else { return }
+        KeychainStore.delete(account: Keys.passwordKey(account.id))
+        accounts.removeAll { $0.id == account.id }
+        saveAccounts()
+    }
+
+    private func activate(_ account: Account, password: String) async {
+        let client = SubsonicClient(credentials: ServerCredentials(url: account.url, username: account.username,
+                                                                   password: password))
+        currentAccountId = account.id
+        saveAccounts()
+        starOverrides = [:]
+        self.client = client
+        state = .loggedIn
+        serverInfo = try? await client.ping()
+        await player.restoreFromServer()
+    }
+
+    private func leaveCurrentProfile() async {
+        guard client != nil else { return }
+        await player.saveQueueNow()
+        player.stop()
+    }
+
+    private func loadAccounts() {
+        let defaults = UserDefaults.standard
+        if let data = defaults.data(forKey: Keys.accounts),
+           let saved = try? JSONDecoder().decode([Account].self, from: data) {
+            accounts = saved
+        }
+        currentAccountId = defaults.string(forKey: Keys.current)
+    }
+
+    private func saveAccounts() {
+        let defaults = UserDefaults.standard
+        if let data = try? JSONEncoder().encode(accounts) {
+            defaults.set(data, forKey: Keys.accounts)
+        }
+        defaults.set(currentAccountId, forKey: Keys.current)
+    }
+
+    /// Il vecchio accesso (un solo utente) diventa il primo profilo.
+    private func migrateOldLogin() {
+        let defaults = UserDefaults.standard
+        guard accounts.isEmpty,
+              let urlString = defaults.string(forKey: Keys.url), let url = URL(string: urlString),
+              let user = defaults.string(forKey: Keys.user),
+              let password = KeychainStore.load(account: Keys.password) else { return }
+        let account = Account(id: UUID().uuidString, url: url, username: user)
+        KeychainStore.save(password, account: Keys.passwordKey(account.id))
+        accounts = [account]
+        currentAccountId = account.id
+        saveAccounts()
+        KeychainStore.delete(account: Keys.password)
+        defaults.removeObject(forKey: Keys.url)
+        defaults.removeObject(forKey: Keys.user)
     }
 
     // MARK: - Preferiti

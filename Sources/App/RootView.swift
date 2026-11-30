@@ -21,7 +21,13 @@ struct RootView: View {
         .animation(.easeInOut(duration: 0.35), value: session.state)
         .onChange(of: scenePhase) { _, phase in
             // App in secondo piano o chiusa: si salva subito il punto del podcast.
-            if phase != .active { session.player.savePodcastPosition() }
+            if phase == .active {
+                // Se nel frattempo hai ascoltato da un altro dispositivo, riprendi da lì.
+                if session.state == .loggedIn { Task { await session.player.restoreFromServer() } }
+            } else {
+                session.player.savePodcastPosition()
+                session.player.saveQueueOnLeaving()
+            }
         }
     }
 }
