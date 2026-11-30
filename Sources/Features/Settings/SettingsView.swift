@@ -60,29 +60,8 @@ struct SettingsView: View {
                     qualityRow("Qualità su rete mobile", selection: $cellularQuality)
                 }
 
-                section("SINCRONIA BATTITO") {
-                    infoRow("Uscita audio", outputName.uppercased())
-                    HStack(spacing: 12) {
-                        BeatLamp()
-                        Spacer()
-                        HardKey(size: 44, accessibilityLabel: "Luci prima", action: { changeOffset(-20) }) {
-                            Text("−").font(.doto(20, black: true))
-                        }
-                        Text(offsetMs == 0 ? "0 MS" : String(format: "%+d MS", offsetMs))
-                            .font(.doto(18, black: true))
-                            .foregroundStyle(Theme.accent)
-                            .frame(minWidth: 84)
-                        HardKey(size: 44, accessibilityLabel: "Luci dopo", action: { changeOffset(20) }) {
-                            Text("+").font(.doto(20, black: true))
-                        }
-                    }
-                    Text("Con un brano in play guarda la luce: se si accende dopo il colpo premi +, se si accende prima premi −. Ogni uscita (altoparlante, cuffie, auto) ricorda la sua regolazione.")
-                        .font(.doto(12))
-                        .foregroundStyle(Theme.textTertiary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if offsetMs != 0 {
-                        wideKey("AZZERA", led: Theme.accent) { changeOffset(-offsetMs) }
-                    }
+                section("EQUALIZZATORE") {
+                    EqualizerPanel()
                 }
 
                 section("BUFFER") {
@@ -118,11 +97,6 @@ struct SettingsView: View {
                 section("INTERFACCIA") {
                     ledToggle("Vibrazioni dei tasti", isOn: $hapticsEnabled)
                     ledToggle("Animazioni a tempo", isOn: $animationsEnabled)
-                }
-
-                section("IN ARRIVO") {
-                    Text("Profili, equalizzatore, timer di spegnimento, testi.")
-                        .foregroundStyle(Theme.textTertiary)
                 }
 
                 section("INFO") {

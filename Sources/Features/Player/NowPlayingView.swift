@@ -69,8 +69,10 @@ struct NowPlayingView: View {
                 .presentationBackground(.ultraThinMaterial)
         }
         .sheet(isPresented: $showLyrics) {
-            LyricsPlaceholderView()
-                .presentationDetents([.medium])
+            if let song = player.currentSong {
+                LyricsView(song: song)
+                    .presentationBackground(Theme.background)
+            }
         }
         .sheet(isPresented: $showAddToPlaylist) {
             if let song = player.currentSong {

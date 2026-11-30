@@ -92,3 +92,9 @@ Concentriamoci. · Caffè e cassa dritta? · Vai di {artista} · Oggi {genere}? 
 - Gli episodi dei podcast non vanno sul server (hanno il loro punto salvato sul telefono). La radio non si salva.
 - Profili: più utenti di Navidrome sul telefono; in Impostazioni › PROFILI tocchi per cambiare (LED verde = in uso), + AGGIUNGI PROFILO, tieni premuto per togliere. Radio e podcast in comune.
 - Schermata di blocco animata anche per la radio: logo su targhetta chiara + sfondo con i colori del logo.
+
+## Testi ed equalizzatore (fatti)
+- Testi: prima Navidrome (getLyricsBySongId, testo nel file o .lrc accanto; poi getLyrics), se mancano o non sono sincronizzati LRCLIB. Riga in corso accesa e al centro, tocco su una riga = salta lì.
+- Equalizzatore a 6 bande (60 · 230 · 910 · 3.6K · 8K · 14K, ±12 dB) agganciato al lettore attuale con un filtro audio (MTAudioProcessingTap + biquad vDSP): niente motore nuovo, il crossfade resta. Preimpostazioni PIATTO · BASSI · VOCE · ALTI · LOUD. In Impostazioni › EQUALIZZATORE.
+- Non funziona sui flussi HLS (alcune radio e podcast).
+- Tolta la sezione SINCRONIA BATTITO dalle impostazioni. Timer di spegnimento: non interessa.

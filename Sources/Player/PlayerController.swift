@@ -401,6 +401,7 @@ final class PlayerController {
             guard !Task.isCancelled, self.station?.id == station.id else { return }
             let item = AVPlayerItem(url: url)
             self.titleReader.attach(to: item)
+            Equalizer.attach(to: item)
             self.active.volume = 1
             self.active.replaceCurrentItem(with: item)
             self.active.play()
@@ -486,7 +487,9 @@ final class PlayerController {
         } else {
             return nil
         }
-        return AVPlayerItem(url: url)
+        let item = AVPlayerItem(url: url)
+        Equalizer.attach(to: item)
+        return item
     }
 
     /// Cambio brano "secco" (tasti, tocco su un brano, inizio riproduzione).
