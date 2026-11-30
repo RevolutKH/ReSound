@@ -338,6 +338,7 @@ struct NowPlayingView: View {
         if let bpm = song.bpm, bpm > 30 { return "\(bpm) BPM" }
         if let detected = player.detectedBPM { return "~\(detected) BPM" }
         if !player.analysisStatus.isEmpty { return player.analysisStatus + "…" }
+        if player.trackAnalysis != nil { return "SENZA CASSA" }
         return "— BPM"
     }
 

@@ -34,7 +34,10 @@ final class PlayerController {
     /// Forma d'onda del brano attuale.
     var waveform: [Float]? { trackAnalysis?.waveform }
     /// BPM trovato analizzando il brano.
-    var detectedBPM: Int? { trackAnalysis.map { Int($0.bpm.rounded()) } }
+    var detectedBPM: Int? {
+        guard let analysis = trackAnalysis, analysis.hasBeat else { return nil }
+        return Int(analysis.bpm.rounded())
+    }
     var repeatMode: RepeatMode = .off
     var showFullPlayer = false
 
@@ -533,14 +536,14 @@ final class PlayerController {
         return seconds.isFinite ? seconds : currentTime
     }
 
-    /// Valore del battito adesso (0…1). Se l'analisi non è ancora pronta,
-    /// solo un respiro lento: niente finti colpi fuori tempo.
+    /// Valore del battito adesso (0…1): solo sui colpi di cassa veri.
     func currentPulse(now: Double = Date().timeIntervalSinceReferenceDate) -> Double {
         guard isPlaying, AppSettings.animationsEnabled else { return 0 }
         if let analysis = trackAnalysis, analysis.songId == currentSong?.id {
             return analysis.pulse(at: playbackTime() + beatOffset)
         }
-        return 0.35 + 0.35 * sin(now * 2 * .pi * 0.22)
+        // Analisi non ancora pronta: tutto fermo, niente colpi finti.
+        return 0
     }
 
     // MARK: - Osservatori
