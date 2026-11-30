@@ -35,8 +35,10 @@ Tavola di riferimento: https://claude.ai/artifact/6hV1VE19NjmQKHkWvpgiRG
   Libreria · Radio · Home · Podcast · Cerca. La sezione attiva ha il disegno acceso in arancione.
 - Mini-player: 24 LED di avanzamento, quello attuale pulsa a tempo. Play colorato, avanti scuro.
 
-## Schermata di blocco
+## Schermata di blocco (fatta)
 - Niente widget e niente Live Activity.
+- Video 3:4 (720×960, 30 fps, giro di 12 s senza stacchi) creato dall'app solo quando iOS lo chiede, in cache per album (ultimi 40).
+- Si spegne con l'interruttore «animazioni» delle impostazioni. Solo musica e podcast, non la radio.
 - Copertina a schermo intero di iOS 26+: copertina ferma con bordi sfumati nello sfondo, sfondo animato con i colori del brano
   (video generato dall'app, API MPMediaItemAnimatedArtwork).
 

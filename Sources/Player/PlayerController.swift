@@ -110,6 +110,11 @@ final class PlayerController {
     @ObservationIgnored private var resumeObservation: NSKeyValueObservation?
     /// Il salto dei titoli di coda è già avvenuto per questo episodio.
     @ObservationIgnored private var outroSkipped = false
+    /// Copertina animata della schermata di blocco: dati, anteprima e brano a cui si riferisce.
+    @ObservationIgnored private var lockArtworkInput: LockScreenArtwork.Input?
+    @ObservationIgnored private var lockPreview: UIImage?
+    @ObservationIgnored private var lockArtworkSongId: String?
+    @ObservationIgnored private var lockArtworkObject: AnyObject?
 
     init() {
         if let saved = UserDefaults.standard.object(forKey: Keys.crossfade) as? Double {
@@ -718,7 +723,59 @@ final class PlayerController {
         let palette = await Task.detached(priority: .userInitiated) {
             AlbumPalette.make(from: image, energetic: energetic)
         }.value
-        if currentSong?.id == songId { self.palette = palette }
+        if currentSong?.id == songId {
+            self.palette = palette
+            prepareLockArtwork()
+        }
+    }
+
+    // MARK: - Copertina animata della schermata di blocco
+
+    /// Prepara l'anteprima (primo fotogramma); il video vero si crea solo quando iOS lo chiede.
+    private func prepareLockArtwork() {
+        guard AppSettings.animationsEnabled, let song = currentSong, let image = currentArtwork else { return }
+        let key = song.coverArt ?? song.artworkURL?.absoluteString ?? song.id
+        let id = LockScreenArtwork.artworkID(key: key, energetic: paletteIsEnergetic)
+        if id == lockArtworkInput?.artworkID, lockPreview != nil {
+            // Stesso album: si riusa quella già pronta.
+            lockArtworkSongId = song.id
+            updateNowPlaying()
+            return
+        }
+        let input = LockScreenArtwork.Input(artworkID: id, cover: image,
+                                            colors: palette.colors.map { UIColor($0) })
+        let songId = song.id
+        Task {
+            let preview = await Task.detached(priority: .userInitiated) {
+                LockScreenArtwork.preview(for: input)
+            }.value
+            guard self.currentSong?.id == songId, let preview else { return }
+            self.lockArtworkInput = input
+            self.lockPreview = preview
+            self.lockArtworkObject = nil
+            self.lockArtworkSongId = songId
+            self.updateNowPlaying()
+        }
+    }
+
+    /// Crea l'oggetto per iOS una volta sola per ogni copertina.
+    private func lockAnimatedArtwork() -> AnyObject? {
+        guard #available(iOS 26.0, *), AppSettings.animationsEnabled,
+              let input = lockArtworkInput, let preview = lockPreview,
+              lockArtworkSongId == currentSong?.id else { return nil }
+        if let existing = lockArtworkObject { return existing }
+        let artwork = Self.makeAnimatedArtwork(input: input, preview: preview)
+        lockArtworkObject = artwork
+        return artwork
+    }
+
+    @available(iOS 26.0, *)
+    nonisolated private static func makeAnimatedArtwork(input: LockScreenArtwork.Input, preview: UIImage) -> MPMediaItemAnimatedArtwork {
+        MPMediaItemAnimatedArtwork(
+            artworkID: input.artworkID,
+            previewImageRequestHandler: { @Sendable _ in preview },
+            videoAssetFileURLRequestHandler: { @Sendable _ in await LockScreenArtwork.videoURL(for: input) }
+        )
     }
 
     private func activateSession() {
@@ -963,6 +1020,11 @@ final class PlayerController {
         ]
         if let image = currentArtwork {
             info[MPMediaItemPropertyArtwork] = Self.makeArtwork(image)
+        }
+        if #available(iOS 26.0, *),
+           MPNowPlayingInfoCenter.supportedAnimatedArtworkKeys.contains(MPNowPlayingInfoProperty3x4AnimatedArtwork),
+           let animated = lockAnimatedArtwork() {
+            info[MPNowPlayingInfoProperty3x4AnimatedArtwork] = animated
         }
         infoCenter.nowPlayingInfo = info
     }
