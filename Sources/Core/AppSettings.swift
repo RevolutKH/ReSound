@@ -40,6 +40,7 @@ enum StreamQuality: String, CaseIterable, Identifiable {
 enum AppSettings {
     enum Keys {
         static let haptics = "settings.haptics"
+        static let hapticLevel = "settings.hapticLevel"
         static let animations = "settings.animations"
         static let tilt = "settings.tilt"
         static let prefetch = "settings.prefetch"
@@ -47,8 +48,13 @@ enum AppSettings {
         static let cellularQuality = "settings.quality.cellular"
     }
 
-    static var hapticsEnabled: Bool {
-        UserDefaults.standard.object(forKey: Keys.haptics) as? Bool ?? true
+    /// Forza delle vibrazioni. Chi aveva spento le vibrazioni nella versione vecchia le ritrova spente.
+    static var hapticLevel: HapticLevel {
+        if let raw = UserDefaults.standard.object(forKey: Keys.hapticLevel) as? Int, let level = HapticLevel(rawValue: raw) {
+            return level
+        }
+        let wasOn = UserDefaults.standard.object(forKey: Keys.haptics) as? Bool ?? true
+        return wasOn ? .strong : .off
     }
 
     static var animationsEnabled: Bool {

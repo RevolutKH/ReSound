@@ -25,27 +25,30 @@ enum Haptics {
 
     @MainActor
     static func play(_ kind: Kind) {
-        guard AppSettings.hapticsEnabled else { return }
+        let level = AppSettings.hapticLevel
+        guard level != .off else { return }
+        // Tutte le intensità si scalano con la forza scelta nelle Impostazioni.
+        let k = level.scale
         switch kind {
         case .heavy:
-            heavyGenerator.impactOccurred(intensity: 1)
-            after(0.07) { rigidGenerator.impactOccurred(intensity: 0.75) }
+            heavyGenerator.impactOccurred(intensity: k)
+            after(0.07) { rigidGenerator.impactOccurred(intensity: 0.75 * k) }
         case .medium:
-            heavyGenerator.impactOccurred(intensity: 0.85)
+            heavyGenerator.impactOccurred(intensity: 0.85 * k)
         case .click:
-            rigidGenerator.impactOccurred(intensity: 1)
+            rigidGenerator.impactOccurred(intensity: k)
         case .tick:
-            rigidGenerator.impactOccurred(intensity: 0.8)
+            rigidGenerator.impactOccurred(intensity: 0.8 * k)
         case .detent:
-            heavyGenerator.impactOccurred(intensity: 1)
+            heavyGenerator.impactOccurred(intensity: k)
         case .limit:
-            heavyGenerator.impactOccurred(intensity: 1)
-            after(0.06) { heavyGenerator.impactOccurred(intensity: 1) }
+            heavyGenerator.impactOccurred(intensity: k)
+            after(0.06) { heavyGenerator.impactOccurred(intensity: k) }
         case .swipe:
-            heavyGenerator.impactOccurred(intensity: 0.9)
-            after(0.05) { rigidGenerator.impactOccurred(intensity: 0.5) }
+            heavyGenerator.impactOccurred(intensity: 0.9 * k)
+            after(0.05) { rigidGenerator.impactOccurred(intensity: 0.5 * k) }
         case .open:
-            mediumGenerator.impactOccurred(intensity: 1)
+            mediumGenerator.impactOccurred(intensity: k)
         case .success:
             notifyGenerator.notificationOccurred(.success)
         case .error:
@@ -56,11 +59,48 @@ enum Haptics {
         rigidGenerator.prepare()
     }
 
+    /// Piccola sequenza per sentire la forza scelta: tasto, tre tacche, scatto, play.
+    @MainActor
+    static func demo() {
+        play(.click)
+        after(0.25) { play(.tick) }
+        after(0.36) { play(.tick) }
+        after(0.47) { play(.tick) }
+        after(0.62) { play(.detent) }
+        after(0.95) { play(.heavy) }
+    }
+
     @MainActor
     private static func after(_ seconds: Double, _ action: @escaping @MainActor @Sendable () -> Void) {
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(seconds))
             action()
+        }
+    }
+}
+
+/// Forza delle vibrazioni, scelta nelle Impostazioni.
+enum HapticLevel: Int, CaseIterable, Identifiable {
+    case off, light, medium, strong
+
+    var id: Int { rawValue }
+
+    var label: String {
+        switch self {
+        case .off: return "OFF"
+        case .light: return "LEGGERE"
+        case .medium: return "MEDIE"
+        case .strong: return "FORTI"
+        }
+    }
+
+    /// Quanto si moltiplicano le intensità (FORTI = piene).
+    var scale: CGFloat {
+        switch self {
+        case .off: return 0
+        case .light: return 0.45
+        case .medium: return 0.72
+        case .strong: return 1
         }
     }
 }
