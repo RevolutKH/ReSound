@@ -161,10 +161,15 @@ struct NowPlayingView: View {
 
     private func artwork(_ song: Song) -> some View {
         // La copertina sta ferma: si rimpicciolisce solo un poco quando è in pausa.
+        // Copertina e ombra vengono "fotografate" in un'unica immagine (drawingGroup):
+        // quando la rotella del volume la sposta, si muove l'immagine e l'ombra non si ricalcola.
         ArtworkImage(song: song, size: 800, cornerRadius: 24)
             .frame(width: artSize, height: artSize)
             .scaleEffect(player.isPlaying ? 1 : 0.92)
-        .shadow(color: player.palette.key.glow.opacity(0.45), radius: 30, y: 16)
+            .shadow(color: player.palette.key.glow.opacity(0.45), radius: 30, y: 16)
+            .padding(60)
+            .drawingGroup()
+            .padding(-60)
         .offset(x: volumeOpen ? -40 : 0)
         .frame(maxWidth: .infinity)
         .animation(spring, value: volumeOpen)
@@ -410,10 +415,7 @@ struct NowPlayingView: View {
             if player.currentSong?.isPodcast == true {
                 // Podcast: al posto del testo, le INFO della puntata.
                 HardKey(accessibilityLabel: "Informazioni sulla puntata", action: { showEpisodeInfo = true }) {
-                    VStack(spacing: 4) {
-                        Image(systemName: "info").font(.system(size: 15, weight: .black))
-                        Text("INFO").font(.doto(9, black: true))
-                    }
+                    PixelIcon(rects: PixelArt.info)
                 }
             } else {
                 HardKey(accessibilityLabel: "Testo del brano", action: { showLyrics = true }) {
@@ -608,6 +610,7 @@ struct VolumeWheel: View {
                 RoundedRectangle(cornerRadius: 17, style: .continuous)
                     .fill(LinearGradient(colors: [Theme.chassisTop, Theme.chassisBottom], startPoint: .top, endPoint: .bottom))
             }
+            .compositingGroup()
             .shadow(color: .black.opacity(0.45), radius: 9, y: 8)
         }
         .accessibilityElement(children: .ignore)

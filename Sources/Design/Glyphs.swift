@@ -71,6 +71,16 @@ struct GlyphView: View {
 // MARK: - Icone in pixel art, griglia 12×12
 
 enum PixelArt {
+    /// "i" di informazioni dentro un cerchio, a pixel.
+    static let info: [CGRect] = [
+        .init(x: 4, y: 1, width: 4, height: 1),
+        .init(x: 2, y: 2, width: 2, height: 1), .init(x: 8, y: 2, width: 2, height: 1),
+        .init(x: 1, y: 3, width: 1, height: 6), .init(x: 10, y: 3, width: 1, height: 6),
+        .init(x: 2, y: 9, width: 2, height: 1), .init(x: 8, y: 9, width: 2, height: 1),
+        .init(x: 4, y: 10, width: 4, height: 1),
+        .init(x: 5, y: 3, width: 2, height: 2),
+        .init(x: 5, y: 6, width: 2, height: 3)
+    ]
     static let lyrics: [CGRect] = [
         .init(x: 2, y: 1, width: 8, height: 1), .init(x: 1, y: 2, width: 1, height: 6),
         .init(x: 10, y: 2, width: 1, height: 6), .init(x: 2, y: 8, width: 8, height: 1),
