@@ -148,3 +148,9 @@ Concentriamoci. · Caffè e cassa dritta? · Vai di {artista} · Oggi {genere}? 
 - **Riflessi al movimento** (`TiltSensor`, `KeySheen`): giroscopio a 30 Hz solo con app aperta e opzione attiva; la posizione di riposo si adatta, conta solo il movimento. Il riflesso dei tasti è un livello a parte (non ridisegna l'ombra); sul pannello LED è nello shader.
 - **Home per momento** (`DayMoment`): mattina 5–12, pomeriggio 12–18, sera 18–23, notte. Mix del momento in cima (filtri su BPM, generi o brani mai ascoltati, su 1000 brani a caso; se non bastano si completa a caso), tasti e scaffali riordinati.
 - **Accessibilità (da decidere)**: tavole sul canvas con tre modi per distinguere i LED senza colore, testo che segue la dimensione di iOS, stati dei LED letti da VoiceOver.
+
+## Numerazione
+`MARKETING_VERSION` nel formato `1.1.02`: le ultime due cifre salgono a ogni aggiornamento, il secondo numero cambia con le novità grosse (decise con Antonio). Il numero di build lo mette GitHub Actions.
+
+## 1.1.02 — Impostazioni
+Cinque sezioni con tasti di salto in alto (selettore d'ingresso). Vibrazioni a 4 livelli (`HapticLevel`, scala tutte le intensità; chi le aveva spente le ritrova OFF), tasto PROVA (`Haptics.demo()`), crossfade e qualità con lo stesso `presetRow`, diagnostica della schermata di blocco a scomparsa.

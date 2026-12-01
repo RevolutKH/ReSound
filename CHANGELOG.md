@@ -1,6 +1,14 @@
 # Novità
 
-## 1.1 — dicembre 2026
+Numerazione: **1.1.02** = versione 1.1, aggiornamento 02. Le ultime due cifre salgono a ogni aggiornamento; il secondo numero cambia con le novità grosse.
+
+## 1.1.02 — dicembre 2026
+- **Impostazioni riordinate** in cinque sezioni (Profilo, Suono, Vibrazioni e schermo, Memoria, Info), con tasti in alto che portano dritti alla sezione.
+- **Forza delle vibrazioni**: OFF, leggere, medie o forti, con il tasto PROVA per sentirle.
+- **Crossfade a memorie**: OFF, 3, 6, 9 o 12 secondi, come le qualità.
+- Le righe tecniche della schermata di blocco sono finite in **Diagnostica**, a scomparsa.
+
+## 1.1.01 — dicembre 2026
 - **Più fluida**: lo sfondo a LED ora lo disegna tutto la scheda grafica, con gli stessi LED quadrati di prima.
 - **Il player nasce dal mini-player**: si apre crescendo dalla copertina e, trascinandolo giù, rimpicciolisce sotto il dito e ci rientra (iOS 18+).
 - **Vibrazioni più forti e a livelli**: play con rimbalzo, gesti decisi, una vibrazione per ogni tacca di barra e volume, scatto pieno ogni 5 tacche, doppio colpo a fine corsa.

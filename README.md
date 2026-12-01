@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/RevolutKH/ReSound/actions/workflows/build.yml"><img src="https://github.com/RevolutKH/ReSound/actions/workflows/build.yml/badge.svg" alt="Build"></a>
-  <img src="https://img.shields.io/badge/versione-1.1-FF7A3D" alt="Versione 1.1">
+  <img src="https://img.shields.io/badge/versione-1.1.02-FF7A3D" alt="Versione 1.1.02">
   <img src="https://img.shields.io/badge/iOS-17%2B-4ADE80" alt="iOS 17+">
   <img src="https://img.shields.io/badge/SwiftUI-Swift%205-F05138" alt="SwiftUI">
   <img src="https://img.shields.io/badge/server-Navidrome-0D0A10" alt="Navidrome">
@@ -115,6 +115,8 @@ L'app non è sull'App Store: si installa in sideload.
 4. Apri il file con SideStore e conferma l'installazione.
 
 La release **latest** viene ricompilata automaticamente a ogni modifica; la release **v1.0** resta fissa.
+
+**Numeri di versione:** 1.1.02 = versione 1.1, aggiornamento 02. Le ultime due cifre salgono a ogni aggiornamento; il secondo numero cambia con le novità grosse.
 
 ## Primo avvio
 1. Inserisci l'**indirizzo del server** (es. `http://192.168.1.10:4533` oppure il tuo indirizzo esterno con la porta).
