@@ -3,23 +3,64 @@ import UIKit
 
 // MARK: - Vibrazioni
 
-/// Le vibrazioni dell'app, sempre le stesse per lo stesso tipo di tasto.
+/// Le vibrazioni dell'app: decise, "meccaniche", sempre le stesse per lo stesso tipo di gesto.
 enum Haptics {
     enum Kind {
-        case heavy   // play / pausa
-        case medium  // avanti / indietro
-        case click   // funzioni
-        case tick    // tacche di barre e rotelle
+        case heavy    // play / pausa: colpo pieno con un piccolo rimbalzo ("ka-chunk")
+        case medium   // avanti / indietro, mix
+        case click    // tasti funzione
+        case tick     // ogni tacca di barra e rotella
+        case detent   // tacca grande (ogni 5)
+        case limit    // fine corsa: 0 o 100
+        case swipe    // cambio brano con un gesto
+        case open     // si apre un pannello (rotella, player)
+        case success  // fatto (playlist creata, aggiunta)
+        case error    // qualcosa è andato storto
     }
+
+    @MainActor private static let heavyGenerator = UIImpactFeedbackGenerator(style: .heavy)
+    @MainActor private static let rigidGenerator = UIImpactFeedbackGenerator(style: .rigid)
+    @MainActor private static let mediumGenerator = UIImpactFeedbackGenerator(style: .medium)
+    @MainActor private static let notifyGenerator = UINotificationFeedbackGenerator()
 
     @MainActor
     static func play(_ kind: Kind) {
         guard AppSettings.hapticsEnabled else { return }
         switch kind {
-        case .heavy: UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
-        case .medium: UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-        case .click: UIImpactFeedbackGenerator(style: .rigid).impactOccurred(intensity: 0.85)
-        case .tick: UISelectionFeedbackGenerator().selectionChanged()
+        case .heavy:
+            heavyGenerator.impactOccurred(intensity: 1)
+            after(0.07) { rigidGenerator.impactOccurred(intensity: 0.75) }
+        case .medium:
+            heavyGenerator.impactOccurred(intensity: 0.85)
+        case .click:
+            rigidGenerator.impactOccurred(intensity: 1)
+        case .tick:
+            rigidGenerator.impactOccurred(intensity: 0.8)
+        case .detent:
+            heavyGenerator.impactOccurred(intensity: 1)
+        case .limit:
+            heavyGenerator.impactOccurred(intensity: 1)
+            after(0.06) { heavyGenerator.impactOccurred(intensity: 1) }
+        case .swipe:
+            heavyGenerator.impactOccurred(intensity: 0.9)
+            after(0.05) { rigidGenerator.impactOccurred(intensity: 0.5) }
+        case .open:
+            mediumGenerator.impactOccurred(intensity: 1)
+        case .success:
+            notifyGenerator.notificationOccurred(.success)
+        case .error:
+            notifyGenerator.notificationOccurred(.error)
+        }
+        // Tiene "sveglio" il motore delle vibrazioni: la prossima arriva senza ritardo.
+        heavyGenerator.prepare()
+        rigidGenerator.prepare()
+    }
+
+    @MainActor
+    private static func after(_ seconds: Double, _ action: @escaping @MainActor @Sendable () -> Void) {
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(seconds))
+            action()
         }
     }
 }
@@ -86,6 +127,7 @@ struct HardKeyStyle: ButtonStyle {
                     .shadow(color: shadowColor.opacity(down ? 0.25 : 0.45),
                             radius: down ? 3 : 9, y: down ? 2 : 8)
                 }
+                .overlay { KeySheen(cornerRadius: cornerRadius, strength: sheenStrength) }
                 .offset(y: down ? 4 : 0)
                 .opacity(isEnabled ? 1 : 0.45)
                 .contentShape(shape)
@@ -129,6 +171,13 @@ struct HardKeyStyle: ButtonStyle {
             switch kind {
             case .dark: return .black
             case .hot(let colors): return colors.glow
+            }
+        }
+
+        private var sheenStrength: Double {
+            switch kind {
+            case .dark: return 0.10
+            case .hot: return 0.28
             }
         }
 

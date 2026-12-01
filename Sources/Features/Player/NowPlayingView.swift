@@ -21,6 +21,8 @@ struct NowPlayingView: View {
     @State private var showAddToPlaylist = false
     @State private var toast: String?
     @State private var dismissOffset: CGFloat = 0
+    /// Mentre sposti la barra del brano, il player non si chiude se il dito scivola in giù.
+    @State private var scrubbing = false
 
     private let artSize: CGFloat = 260
     private let spring = Animation.spring(response: 0.42, dampingFraction: 0.74)
@@ -62,6 +64,8 @@ struct NowPlayingView: View {
                 .ignoresSafeArea()
         }
         .offset(y: dismissOffset)
+        // Con la rotella del volume aperta o mentre scorri il brano, niente chiusura col dito.
+        .interactiveDismissDisabled(volumeOpen || scrubbing)
         .sheet(isPresented: $showQueue) {
             QueueView()
                 .presentationDetents([.medium, .large])
@@ -110,7 +114,7 @@ struct NowPlayingView: View {
             artwork(song)
             titleRow(song)
                 .zIndex(2)
-            PlayerDisplay(song: song, accent: accent)
+            PlayerDisplay(song: song, accent: accent) { scrubbing = $0 }
             controls
             Spacer(minLength: 0)
             bottomRow
@@ -121,10 +125,11 @@ struct NowPlayingView: View {
     }
 
     /// Trascina giù (dalla barra in alto o dalla copertina) per chiudere il player.
+    /// Da iOS 18 lo fa iOS stesso con lo zoom: il player rimpicciolisce sotto il dito e rientra nel mini-player.
     private var dismissDrag: some Gesture {
         DragGesture(minimumDistance: 15)
             .onChanged { value in
-                guard value.translation.height > 0,
+                guard !systemHandlesPlayerDismiss, value.translation.height > 0,
                       abs(value.translation.height) > abs(value.translation.width) else { return }
                 dismissOffset = value.translation.height
             }
@@ -155,7 +160,7 @@ struct NowPlayingView: View {
             }
         }
         .contentShape(Rectangle())
-        .gesture(dismissDrag)
+        .gesture(dismissDrag, including: systemHandlesPlayerDismiss ? .subviews : .all)
     }
 
     private func artwork(_ song: Song) -> some View {
@@ -177,15 +182,17 @@ struct NowPlayingView: View {
         .gesture(
             DragGesture(minimumDistance: 20)
                 .onChanged { value in
-                    if value.translation.height > 0, abs(value.translation.height) > abs(value.translation.width) {
+                    if !systemHandlesPlayerDismiss, value.translation.height > 0,
+                       abs(value.translation.height) > abs(value.translation.width) {
                         dismissOffset = value.translation.height
                     }
                 }
                 .onEnded { value in
                     if abs(value.translation.width) > abs(value.translation.height) {
-                        if value.translation.width < -60 { Haptics.play(.medium); player.next() }
-                        if value.translation.width > 60 { Haptics.play(.medium); player.previous(alwaysChangeTrack: true) }
-                    } else if dismissOffset > 140 || value.predictedEndTranslation.height > 420 {
+                        if value.translation.width < -60 { Haptics.play(.swipe); player.next() }
+                        if value.translation.width > 60 { Haptics.play(.swipe); player.previous(alwaysChangeTrack: true) }
+                    } else if !systemHandlesPlayerDismiss,
+                              dismissOffset > 140 || value.predictedEndTranslation.height > 420 {
                         dismiss()
                         return
                     }
@@ -240,6 +247,8 @@ struct NowPlayingView: View {
         if pinned {
             volumePinned = true
             Haptics.play(.heavy)
+        } else if !volumeOpen {
+            Haptics.play(.open)
         }
         withAnimation(spring) { volumeOpen = true }
         scheduleClose()
@@ -433,8 +442,10 @@ struct NowPlayingView: View {
         Task {
             do {
                 try await client.createPlaylist(name: name, songIds: [song.id])
+                Haptics.play(.success)
                 showToast("PLAYLIST CREATA")
             } catch {
+                Haptics.play(.error)
                 showToast("ERRORE: \(error.localizedDescription)")
             }
         }
@@ -519,8 +530,16 @@ struct TickScrubBar: View {
                         let value = min(max(drag.location.x / width, 0), 1)
                         let tick = Int(value * width / 9)
                         if tick != lastTick {
+                            if lastTick >= 0 {
+                                if value <= 0 || value >= 1 {
+                                    Haptics.play(.limit)
+                                } else {
+                                    Haptics.play(tick % 5 == 0 ? .detent : .tick)
+                                }
+                            } else {
+                                Haptics.play(.tick)
+                            }
                             lastTick = tick
-                            Haptics.play(.tick)
                         }
                         onChanged(Double(value))
                     }
@@ -579,14 +598,27 @@ struct VolumeWheel: View {
                         .onChanged { drag in
                             let value = 1 - min(max(drag.location.y / height, 0), 1)
                             volume.set(Float(value))
-                            let tick = Int(value * 30)
+                            // Una vibrazione per ogni tacca disegnata; più forte ogni 5 e a fine corsa.
+                            let count = max(Int((height - 8) / 9), 1)
+                            let tick = Int((value * CGFloat(count)).rounded())
                             if tick != lastTick {
+                                if lastTick >= 0 {
+                                    if tick == 0 || tick == count {
+                                        Haptics.play(.limit)
+                                    } else {
+                                        Haptics.play(tick % 5 == 0 ? .detent : .tick)
+                                    }
+                                } else {
+                                    Haptics.play(.tick)
+                                }
                                 lastTick = tick
-                                Haptics.play(.tick)
                             }
                             onInteract()
                         }
-                        .onEnded { _ in onInteract() }
+                        .onEnded { _ in
+                            lastTick = -1
+                            onInteract()
+                        }
                 )
             }
             .padding(.vertical, 6)
@@ -705,7 +737,7 @@ struct AddToPlaylistSheet: View {
         Task {
             do {
                 try await client.addToPlaylist(playlistId: playlist.id, songIds: [song.id])
-                Haptics.play(.click)
+                Haptics.play(.success)
                 onAdded(playlist.name)
                 dismiss()
             } catch {
@@ -721,6 +753,8 @@ struct AddToPlaylistSheet: View {
 struct PlayerDisplay: View {
     let song: Song
     let accent: Color
+    /// Avvisa quando inizi e finisci di spostare la barra.
+    var onScrubbing: (Bool) -> Void = { _ in }
     @Environment(PlayerController.self) private var player
     @State private var scrubFraction: Double?
 
@@ -745,10 +779,12 @@ struct PlayerDisplay: View {
 
             TickScrubBar(fraction: fraction, accent: accent, isDragging: scrubFraction != nil,
                          waveform: player.waveform) { value in
+                if scrubFraction == nil { onScrubbing(true) }
                 scrubFraction = value
             } onEnded: { value in
                 player.seek(to: value * duration)
                 scrubFraction = nil
+                onScrubbing(false)
             }
 
             HStack {

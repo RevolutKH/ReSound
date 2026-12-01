@@ -21,7 +21,10 @@ struct HomeView: View {
     /// così scorrere non ricalcola tutta la pagina a ogni movimento del dito.
     @State private var scrolledDown = false
 
-    enum Mix { case mostPlayed, radio, rediscover }
+    enum Mix { case mostPlayed, radio, rediscover, moment }
+
+    /// Mattina, pomeriggio, sera o notte: cambia il mix in cima e l'ordine del resto.
+    private var moment: DayMoment { DayMoment.now() }
 
     var body: some View {
         NavigationStack {
@@ -45,9 +48,13 @@ struct HomeView: View {
                             .frame(maxWidth: .infinity, minHeight: 120)
                     }
 
-                    AlbumShelf(title: "Ascoltati di recente", albums: recent)
-                    AlbumShelf(title: "Aggiunti di recente", albums: newest)
-                    AlbumShelf(title: "I più ascoltati", albums: frequent)
+                    ForEach(shelfOrder, id: \.self) { shelf in
+                        switch shelf {
+                        case .recent: AlbumShelf(title: "Ascoltati di recente", albums: recent)
+                        case .newest: AlbumShelf(title: "Aggiunti di recente", albums: newest)
+                        case .frequent: AlbumShelf(title: "I più ascoltati", albums: frequent)
+                        }
+                    }
                 }
                 .padding(.bottom, 24)
             }
@@ -184,27 +191,65 @@ struct HomeView: View {
 
     private var mixGrid: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("MIX")
+            Text("MIX · \(moment.label)")
                 .font(.doto(13, black: true))
                 .tracking(2)
                 .foregroundStyle(Theme.textSecondary)
+            // In cima, largo: il mix pensato per questo momento della giornata.
+            MixKey(title: moment.mixTitle, subtitle: moment.mixSubtitle, systemImage: moment.mixIcon,
+                   led: Theme.accent, isLoading: loadingMix == .moment) { play(.moment) }
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
-                MixKey(title: "PIÙ ASCOLTATI", subtitle: "50 brani · ogni giorno", systemImage: "chart.line.uptrend.xyaxis",
-                       led: Theme.accent, isLoading: loadingMix == .mostPlayed) { play(.mostPlayed) }
-                MixKey(title: "RADIO INFINITA", subtitle: radioSubtitle, systemImage: "infinity",
-                       led: Theme.ledRed, isLoading: loadingMix == .radio) { play(.radio) }
-                MixKey(title: "RISCOPRI", subtitle: "artisti che non senti da un po'", systemImage: "arrow.counterclockwise",
-                       led: nil, isLoading: loadingMix == .rediscover) { play(.rediscover) }
-                MixKey(title: "PODCAST", subtitle: podcastSubtitle, systemImage: "mic",
-                       led: podcasts.newForPlayback.isEmpty ? nil : Theme.accent, isLoading: false) {
-                    // Fa partire le nuove puntate, dalla meno recente; se non ce ne sono, apre la scheda.
-                    let songs = podcasts.newForPlaybackSongs
-                    if songs.isEmpty {
-                        openPodcasts()
-                    } else {
-                        player.play(songs)
-                        player.showFullPlayer = true
-                    }
+                ForEach(keyOrder, id: \.self) { key in
+                    mixKey(key)
+                }
+            }
+        }
+    }
+
+    private enum MixSlot: Hashable { case mostPlayed, radio, rediscover, podcast }
+    private enum Shelf: Hashable { case recent, newest, frequent }
+
+    /// Mattina: prima i podcast e la radio; pomeriggio la radio; sera e notte i ricordi.
+    private var keyOrder: [MixSlot] {
+        switch moment {
+        case .morning: return [.podcast, .radio, .mostPlayed, .rediscover]
+        case .afternoon: return [.radio, .mostPlayed, .rediscover, .podcast]
+        case .evening: return [.rediscover, .mostPlayed, .radio, .podcast]
+        case .night: return [.rediscover, .radio, .mostPlayed, .podcast]
+        }
+    }
+
+    /// Mattina: le novità; sera: i tuoi classici.
+    private var shelfOrder: [Shelf] {
+        switch moment {
+        case .morning: return [.newest, .recent, .frequent]
+        case .afternoon: return [.recent, .newest, .frequent]
+        case .evening, .night: return [.frequent, .recent, .newest]
+        }
+    }
+
+    @ViewBuilder
+    private func mixKey(_ slot: MixSlot) -> some View {
+        switch slot {
+        case .mostPlayed:
+            MixKey(title: "PIÙ ASCOLTATI", subtitle: "50 brani · ogni giorno", systemImage: "chart.line.uptrend.xyaxis",
+                   led: Theme.accent, isLoading: loadingMix == .mostPlayed) { play(.mostPlayed) }
+        case .radio:
+            MixKey(title: "RADIO INFINITA", subtitle: radioSubtitle, systemImage: "infinity",
+                   led: Theme.ledRed, isLoading: loadingMix == .radio) { play(.radio) }
+        case .rediscover:
+            MixKey(title: "RISCOPRI", subtitle: "artisti che non senti da un po'", systemImage: "arrow.counterclockwise",
+                   led: nil, isLoading: loadingMix == .rediscover) { play(.rediscover) }
+        case .podcast:
+            MixKey(title: "PODCAST", subtitle: podcastSubtitle, systemImage: "mic",
+                   led: podcasts.newForPlayback.isEmpty ? nil : Theme.accent, isLoading: false) {
+                // Fa partire le nuove puntate, dalla meno recente; se non ce ne sono, apre la scheda.
+                let songs = podcasts.newForPlaybackSongs
+                if songs.isEmpty {
+                    openPodcasts()
+                } else {
+                    player.play(songs)
+                    player.showFullPlayer = true
                 }
             }
         }
@@ -232,11 +277,19 @@ struct HomeView: View {
                 case .mostPlayed: songs = try await Mixes.mostPlayed(client: client)
                 case .radio: songs = try await Mixes.radio(client: client, seedArtistId: player.currentSong?.artistId)
                 case .rediscover: songs = try await Mixes.rediscover(client: client)
+                case .moment:
+                    switch moment {
+                    case .morning: songs = try await Mixes.wakeUp(client: client)
+                    case .afternoon: songs = try await Mixes.discoveries(client: client)
+                    case .evening: songs = try await Mixes.calm(client: client, night: false)
+                    case .night: songs = try await Mixes.calm(client: client, night: true)
+                    }
                 }
                 guard !songs.isEmpty else { return }
                 player.play(songs)
                 player.showFullPlayer = true
             } catch {
+                Haptics.play(.error)
                 errorMessage = error.localizedDescription
             }
         }

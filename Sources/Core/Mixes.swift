@@ -36,6 +36,59 @@ enum Mixes {
         return Array(picked.shuffled().prefix(60))
     }
 
+    // MARK: - Mix del momento
+
+    /// Mattina: brani carichi (BPM alti o generi energici).
+    static func wakeUp(client: SubsonicClient) async throws -> [Song] {
+        try await pick(client: client) { song in
+            if let bpm = song.bpm, bpm > 30 { return bpm >= 118 }
+            return matches(song.genre, energeticGenres)
+        }
+    }
+
+    /// Pomeriggio: brani della tua libreria che non hai mai ascoltato.
+    static func discoveries(client: SubsonicClient) async throws -> [Song] {
+        try await pick(client: client) { ($0.playCount ?? 0) == 0 }
+    }
+
+    /// Sera e notte: brani tranquilli (BPM bassi o generi calmi). Di notte ancora più lenti.
+    static func calm(client: SubsonicClient, night: Bool) async throws -> [Song] {
+        let limit = night ? 95 : 108
+        return try await pick(client: client) { song in
+            if let bpm = song.bpm, bpm > 30 { return bpm <= limit }
+            return matches(song.genre, calmGenres)
+        }
+    }
+
+    /// Pesca a caso nella libreria e tiene i brani che passano il filtro.
+    /// Se non bastano (pochi BPM o generi nei file), completa con brani a caso: il mix parte sempre.
+    private static func pick(client: SubsonicClient, size: Int = 60, where keep: (Song) -> Bool) async throws -> [Song] {
+        var kept: [Song] = []
+        var seen = Set<String>()
+        var spare: [Song] = []
+        for _ in 0..<2 {
+            guard kept.count < size else { break }
+            for song in try await client.randomSongs(size: 500) {
+                guard seen.insert(song.id).inserted else { continue }
+                if keep(song) { kept.append(song) } else { spare.append(song) }
+            }
+        }
+        if kept.count < 20 { kept += spare.shuffled().prefix(size - kept.count) }
+        return Array(kept.shuffled().prefix(size))
+    }
+
+    private static let energeticGenres = ["rock", "punk", "metal", "dance", "electro", "house", "techno", "trance",
+                                          "drum", "dubstep", "edm", "hip hop", "hip-hop", "rap", "trap", "pop",
+                                          "funk", "disco", "reggaeton", "hardstyle", "garage", "grime"]
+    private static let calmGenres = ["ambient", "chill", "lo-fi", "lofi", "jazz", "classical", "classica", "acoustic",
+                                     "folk", "soul", "blues", "piano", "downtempo", "trip hop", "trip-hop",
+                                     "bossa", "singer", "cantautor", "new age", "soundtrack", "colonna sonora", "r&b"]
+
+    private static func matches(_ genre: String?, _ words: [String]) -> Bool {
+        guard let genre = genre?.lowercased(), !genre.isEmpty else { return false }
+        return words.contains { genre.contains($0) }
+    }
+
     private static func songs(of albumIds: [String], client: SubsonicClient) async -> [Song] {
         await withTaskGroup(of: [Song].self) { group in
             for id in albumIds {
@@ -44,6 +97,57 @@ enum Mixes {
             var all: [Song] = []
             for await songs in group { all += songs }
             return all
+        }
+    }
+}
+
+/// Il momento della giornata: la Home cambia ordine e propone un mix adatto.
+enum DayMoment: Equatable {
+    case morning, afternoon, evening, night
+
+    static func now(_ date: Date = Date()) -> DayMoment {
+        switch Calendar.current.component(.hour, from: date) {
+        case 5..<12: return .morning
+        case 12..<18: return .afternoon
+        case 18..<23: return .evening
+        default: return .night
+        }
+    }
+
+    /// Etichetta della sezione mix.
+    var label: String {
+        switch self {
+        case .morning: return "STAMATTINA"
+        case .afternoon: return "OGGI POMERIGGIO"
+        case .evening: return "STASERA"
+        case .night: return "STANOTTE"
+        }
+    }
+
+    var mixTitle: String {
+        switch self {
+        case .morning: return "SVEGLIA"
+        case .afternoon: return "MAI SENTITI"
+        case .evening: return "TRANQUILLO"
+        case .night: return "NOTTURNO"
+        }
+    }
+
+    var mixSubtitle: String {
+        switch self {
+        case .morning: return "brani carichi per partire"
+        case .afternoon: return "brani tuoi che non hai mai ascoltato"
+        case .evening: return "brani calmi per la sera"
+        case .night: return "lenti, a volume basso"
+        }
+    }
+
+    var mixIcon: String {
+        switch self {
+        case .morning: return "sunrise"
+        case .afternoon: return "sparkles"
+        case .evening: return "sunset"
+        case .night: return "moon.stars"
         }
     }
 }

@@ -36,6 +36,9 @@ jobs:
       - name: Installa XcodeGen
         run: brew install xcodegen
 
+      - name: Scarica il compilatore Metal (per lo sfondo a LED)
+        run: xcodebuild -downloadComponent MetalToolchain || echo "Metal già presente"
+
       - name: Genera il progetto Xcode
         run: xcodegen generate
 

@@ -8,6 +8,7 @@ struct SettingsView: View {
 
     @AppStorage(AppSettings.Keys.haptics) private var hapticsEnabled = true
     @AppStorage(AppSettings.Keys.animations) private var animationsEnabled = true
+    @AppStorage(AppSettings.Keys.tilt) private var tiltEnabled = true
     @AppStorage(AppSettings.Keys.prefetch) private var prefetchCount = 3
     @AppStorage(AppSettings.Keys.wifiQuality) private var wifiQuality = StreamQuality.original.rawValue
     @AppStorage(AppSettings.Keys.cellularQuality) private var cellularQuality = StreamQuality.original.rawValue
@@ -95,6 +96,7 @@ struct SettingsView: View {
                 section("INTERFACCIA") {
                     ledToggle("Vibrazioni dei tasti", isOn: $hapticsEnabled)
                     ledToggle("Sfondi animati", isOn: $animationsEnabled)
+                    ledToggle("Riflessi al movimento", isOn: $tiltEnabled)
                 }
 
                 section("INFO") {

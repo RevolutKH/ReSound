@@ -67,7 +67,6 @@ struct MiniPlayerPanel: View {
     @Environment(PlayerController.self) private var player
 
     @State private var dragOffset: CGFloat = 0
-    @State private var swipeCount = 0
     private let swipeThreshold: CGFloat = 60
 
     var body: some View {
@@ -109,7 +108,6 @@ struct MiniPlayerPanel: View {
                         .strokeBorder(Color.white.opacity(0.08), lineWidth: 1))
             )
             .gesture(swipeGesture)
-            .sensoryFeedback(.impact(weight: .light), trigger: swipeCount)
             .accessibilityAction(named: "Apri player") { open() }
         }
     }
@@ -138,6 +136,8 @@ struct MiniPlayerPanel: View {
         } else if let song = player.currentSong {
             ArtworkImage(song: song, size: 120, cornerRadius: 10)
                 .frame(width: 46, height: 46)
+                // Da qui "nasce" il player quando lo apri, e qui rientra quando lo chiudi.
+                .playerZoomSource()
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(song.title)
@@ -157,7 +157,12 @@ struct MiniPlayerPanel: View {
     }
 
     private func open() {
-        if player.station != nil { openRadio() } else { player.showFullPlayer = true }
+        if player.station != nil {
+            openRadio()
+        } else {
+            Haptics.play(.open)
+            player.showFullPlayer = true
+        }
     }
 
     private var swipeGesture: some Gesture {
@@ -185,7 +190,7 @@ struct MiniPlayerPanel: View {
     }
 
     private func slide(direction: CGFloat, change: @escaping () -> Void) {
-        swipeCount += 1
+        Haptics.play(.swipe)
         withAnimation(.easeIn(duration: 0.15)) {
             dragOffset = direction * 260
         } completion: {

@@ -42,6 +42,10 @@ struct MainTabView: View {
     @Environment(AppSession.self) private var session
     @State private var tab: AppTab = .home
     @State private var deckHeight: CGFloat = 90
+    @AppStorage(AppSettings.Keys.tilt) private var tiltSetting = true
+    @Environment(\.scenePhase) private var scenePhase
+    /// Lega la copertina del mini-player al player a schermo intero (zoom).
+    @Namespace private var playerZoom
 
     var body: some View {
         @Bindable var player = player
@@ -57,6 +61,7 @@ struct MainTabView: View {
         }
         .overlay(alignment: .bottom) {
             BottomDeck(tab: $tab)
+                .environment(\.playerZoomNamespace, playerZoom)
                 .onGeometryChange(for: CGFloat.self) { proxy in
                     proxy.size.height
                 } action: { height in
@@ -74,10 +79,15 @@ struct MainTabView: View {
         .fullScreenCover(isPresented: $player.showFullPlayer) {
             NowPlayingView()
                 .presentationBackground(.clear)
+                .playerZoomDestination(playerZoom)
         }
         .onChange(of: session.podcastToOpen) { _, podcast in
             if podcast != nil { tab = .podcast }
         }
+        // Riflessi al movimento: il giroscopio lavora solo con l'app aperta e l'opzione attiva.
+        .onAppear { TiltSensor.shared.update(enabled: tiltSetting && scenePhase == .active) }
+        .onChange(of: tiltSetting) { _, on in TiltSensor.shared.update(enabled: on && scenePhase == .active) }
+        .onChange(of: scenePhase) { _, phase in TiltSensor.shared.update(enabled: tiltSetting && phase == .active) }
     }
 
     @ViewBuilder

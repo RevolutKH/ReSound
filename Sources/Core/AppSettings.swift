@@ -41,6 +41,7 @@ enum AppSettings {
     enum Keys {
         static let haptics = "settings.haptics"
         static let animations = "settings.animations"
+        static let tilt = "settings.tilt"
         static let prefetch = "settings.prefetch"
         static let wifiQuality = "settings.quality.wifi"
         static let cellularQuality = "settings.quality.cellular"
