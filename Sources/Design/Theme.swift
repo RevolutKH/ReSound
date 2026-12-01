@@ -86,37 +86,54 @@ enum AppearanceSetup {
 }
 
 /// Logo animato (onda sonora che "respira").
-/// Il logo: i due punti di Re:Sound, due LED quadrati (verde sopra, arancio sotto).
+/// Il logo (A5 diritta): due LED quadrati, verde sopra e arancio sotto, con la scritta RE:SOUND.
 struct LogoMark: View {
     var size: CGFloat = 64
+    var showName = true
     var breathing = true
     @State private var glow = false
 
     var body: some View {
         let side = size * 0.42
-        VStack(spacing: size * 0.1) {
-            led(Theme.ledGreen, side: side)
-            led(Theme.accent, side: side)
+        VStack(spacing: side * 0.5) {
+            VStack(spacing: side * 0.4) {
+                led([Color(hex: 0x7CF0A6), Theme.ledGreen, Color(hex: 0x1E9E52)], glowColor: Theme.ledGreen, side: side)
+                led([Color(hex: 0xFFAA70), Theme.accent, Color(hex: 0xC2491A)], glowColor: Theme.accent, side: side)
+            }
+            if showName {
+                Text("RE:SOUND")
+                    .font(.doto(side * 0.42, black: true))
+                    .tracking(side * 0.085)
+                    .foregroundStyle(Theme.ink.opacity(0.8))
+                    .shadow(color: .black.opacity(0.6), radius: 0, y: 1)
+            }
         }
-        .frame(width: size, height: size)
         .onAppear {
             guard breathing else { return }
             withAnimation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true)) { glow = true }
         }
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel("Re:Sound")
     }
 
-    private func led(_ color: Color, side: CGFloat) -> some View {
-        RoundedRectangle(cornerRadius: side * 0.24, style: .continuous)
-            .fill(color)
+    private func led(_ colors: [Color], glowColor: Color, side: CGFloat) -> some View {
+        RoundedRectangle(cornerRadius: side * 0.2, style: .continuous)
+            .fill(LinearGradient(stops: [.init(color: colors[0], location: 0),
+                                         .init(color: colors[1], location: 0.55),
+                                         .init(color: colors[2], location: 1)],
+                                 startPoint: .top, endPoint: .bottom))
+            .overlay {
+                RoundedRectangle(cornerRadius: side * 0.2, style: .continuous)
+                    .strokeBorder(.white.opacity(0.35), lineWidth: 1)
+            }
             .overlay(alignment: .top) {
-                RoundedRectangle(cornerRadius: side * 0.08, style: .continuous)
-                    .fill(.white.opacity(0.5))
-                    .frame(width: side * 0.72, height: side * 0.16)
-                    .padding(.top, side * 0.1)
+                RoundedRectangle(cornerRadius: side * 0.075, style: .continuous)
+                    .fill(.white.opacity(0.55))
+                    .frame(width: side * 0.7, height: side * 0.15)
+                    .padding(.top, side * 0.11)
             }
             .frame(width: side, height: side)
-            .shadow(color: color.opacity(glow ? 0.9 : 0.55), radius: glow ? side * 0.45 : side * 0.25)
+            .shadow(color: glowColor.opacity(glow ? 0.9 : 0.55), radius: glow ? side * 0.45 : side * 0.25)
     }
 }
 
