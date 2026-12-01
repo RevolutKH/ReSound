@@ -98,3 +98,8 @@ Concentriamoci. · Caffè e cassa dritta? · Vai di {artista} · Oggi {genere}? 
 - Equalizzatore a 6 bande (60 · 230 · 910 · 3.6K · 8K · 14K, ±12 dB) agganciato al lettore attuale con un filtro audio (MTAudioProcessingTap + biquad vDSP): niente motore nuovo, il crossfade resta. Preimpostazioni PIATTO · BASSI · VOCE · ALTI · LOUD. In Impostazioni › EQUALIZZATORE.
 - Non funziona sui flussi HLS (alcune radio e podcast).
 - Tolta la sezione SINCRONIA BATTITO dalle impostazioni. Timer di spegnimento: non interessa.
+
+## Sfondo del player (rifatto)
+- Pannello di LED quadrati fitti (passo 4,5 pt, lato 3,2 pt, fessure scure, LED spenti visibili).
+- Onde di luce con i 4 colori della copertina; velocità = BPM del brano × intensità del momento, che cambia piano (mai a tempo col battito). In basso sfuma nel nero.
+- Colori della copertina: i pixel grigi/neri/bianchi non contano più (prima finivano tutti nel "rosso" e quasi ogni brano aveva gli stessi toni). 18 gruppi di tinta, tinte diverse fra loro; copertine in bianco e nero hanno una tinta "di firma" propria.
