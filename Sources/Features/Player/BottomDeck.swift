@@ -129,7 +129,7 @@ struct MiniPlayerPanel: View {
                     .foregroundStyle(Theme.textSecondary)
                     .lineLimit(1)
                 HStack(spacing: 5) {
-                    LED(on: player.isPlaying && !player.isBuffering, color: Theme.ledGreen, size: 5)
+                    LED(on: player.isPlaying && !player.isBuffering, color: Theme.ledRed, size: 5)
                     Text(player.isBuffering ? "SINTONIZZO" : (player.isPlaying ? "IN ONDA" : "PAUSA"))
                         .font(.doto(9, black: true))
                         .foregroundStyle(Theme.textTertiary)

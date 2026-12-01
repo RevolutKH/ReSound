@@ -314,7 +314,7 @@ struct SkipPanel: View {
 // MARK: - Riga episodio
 
 /// Tocca per ascoltare. Due tasti: riproduci dopo, in fondo alla coda.
-/// LED: arancione = in coda (vince sul verde), verde = ascoltato, spento = nuovo.
+/// LED: rosso = in ascolto adesso, arancione = in coda (vince sul verde), verde = ascoltato, spento = nuovo.
 struct EpisodeRow: View {
     let episode: PodcastEpisode
     let podcast: Podcast?
@@ -339,8 +339,9 @@ struct EpisodeRow: View {
                 player.playNow(song)
             } label: {
                 HStack(spacing: 10) {
-                    LED(on: isQueued || isListened,
-                        color: isQueued ? Theme.accent : Theme.ledGreen, size: 7)
+                    LED(on: isCurrent && player.isPlaying || isQueued || isListened,
+                        color: isCurrent && player.isPlaying ? Theme.ledRed : (isQueued ? Theme.accent : Theme.ledGreen),
+                        size: 7)
                     if showArtwork {
                         RemoteSquareImage(url: episode.artworkURL ?? podcast?.artworkURL, cornerRadius: 8)
                             .frame(width: 44, height: 44)

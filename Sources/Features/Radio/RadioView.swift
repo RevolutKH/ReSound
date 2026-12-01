@@ -163,7 +163,7 @@ struct TunerDisplay: View {
         let station = player.station
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 7) {
-                LED(on: station != nil && player.isPlaying && !player.isBuffering, color: Theme.ledGreen, size: 7)
+                LED(on: station != nil && player.isPlaying && !player.isBuffering, color: Theme.ledRed, size: 7)
                 Text(status)
                     .font(.doto(11, black: true))
                     .foregroundStyle(Theme.textSecondary)
@@ -281,7 +281,7 @@ struct PresetKey: View {
                         .font(.doto(12, black: true))
                         .foregroundStyle(onAir ? accent : Theme.ink)
                     Spacer()
-                    LED(on: onAir, color: Theme.ledGreen, size: 6)
+                    LED(on: onAir, color: Theme.ledRed, size: 6)
                 }
                 if let station {
                     StationLogo(station: station, size: 30, cornerRadius: 7)
@@ -332,7 +332,7 @@ struct StationRow: View {
                             .lineLimit(1)
                     }
                     Spacer(minLength: 4)
-                    LED(on: onAir, color: Theme.ledGreen, size: 6)
+                    LED(on: onAir, color: Theme.ledRed, size: 6)
                 }
                 .contentShape(Rectangle())
             }

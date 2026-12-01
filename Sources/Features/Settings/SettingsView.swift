@@ -102,7 +102,7 @@ struct SettingsView: View {
                 section("INFO") {
                     infoRow("Versione", appVersion)
                     infoRow("Copertina animata", LockArtworkStatus.shared.supported)
-                    infoRow("Ultimo stato", LockArtworkStatus.shared.text)
+                    infoRow("Ultimi passaggi", LockArtworkStatus.shared.text)
                     infoRow("Font", "Doto · licenza OFL")
                 }
             }
@@ -135,9 +135,13 @@ struct SettingsView: View {
 
     private var header: some View {
         HStack {
-            Text("IMPOSTAZIONI")
-                .font(.doto(26, black: true))
-                .accessibilityAddTraits(.isHeader)
+            VStack(alignment: .leading, spacing: 6) {
+                Wordmark(size: 12)
+                    .foregroundStyle(Theme.textSecondary)
+                Text("IMPOSTAZIONI")
+                    .font(.doto(26, black: true))
+                    .accessibilityAddTraits(.isHeader)
+            }
             Spacer()
             HardKey(accessibilityLabel: "Chiudi impostazioni", action: { dismiss() }) {
                 GlyphView(glyph: .close, size: 18)

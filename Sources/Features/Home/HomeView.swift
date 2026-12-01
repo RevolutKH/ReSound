@@ -80,10 +80,23 @@ struct HomeView: View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .top) {
                 TimelineView(.everyMinute) { context in
-                    Text(Self.clock(context.date))
-                        .font(.doto(13, black: true))
-                        .tracking(2)
-                        .foregroundStyle(Theme.ink.opacity(0.85))
+                    // L'orologio usa i due punti del logo: LED verde e arancio.
+                    let parts = Self.clock(context.date).split(separator: ":")
+                    HStack(spacing: 4) {
+                        Text(parts.first.map(String.init) ?? "")
+                        VStack(spacing: 2.5) {
+                            RoundedRectangle(cornerRadius: 1).fill(Theme.ledGreen).frame(width: 3.5, height: 3.5)
+                                .shadow(color: Theme.ledGreen, radius: 2)
+                            RoundedRectangle(cornerRadius: 1).fill(Theme.accent).frame(width: 3.5, height: 3.5)
+                                .shadow(color: Theme.accent, radius: 2)
+                        }
+                        Text(parts.count > 1 ? String(parts[1]) : "")
+                    }
+                    .font(.doto(13, black: true))
+                    .tracking(2)
+                    .foregroundStyle(Theme.ink.opacity(0.85))
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Self.clock(context.date))
                 }
                 Spacer()
                 HardKey(size: 48, accessibilityLabel: "Impostazioni e profili", action: { showAccount = true }) {
@@ -110,10 +123,13 @@ struct HomeView: View {
                             .frame(width: 56, height: 56)
                             .background(RoundedRectangle(cornerRadius: 12).fill(.black.opacity(0.5)).offset(y: 4))
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(player.isPlaying ? "IN ASCOLTO" : "RIPRENDI DA")
-                                .font(.doto(10, black: true))
-                                .tracking(1.5)
-                                .foregroundStyle(Theme.ink.opacity(0.8))
+                            HStack(spacing: 6) {
+                                LED(on: player.isPlaying, color: Theme.ledRed, size: 6)
+                                Text(player.isPlaying ? "IN ASCOLTO" : "RIPRENDI DA")
+                                    .font(.doto(10, black: true))
+                                    .tracking(1.5)
+                                    .foregroundStyle(Theme.ink.opacity(0.8))
+                            }
                             Text([song.title, song.artist].compactMap { $0 }.joined(separator: " · "))
                                 .font(.doto(16, black: true))
                                 .foregroundStyle(Theme.ink)
@@ -171,7 +187,7 @@ struct HomeView: View {
                 MixKey(title: "PIÙ ASCOLTATI", subtitle: "50 brani · ogni giorno", systemImage: "chart.line.uptrend.xyaxis",
                        led: Theme.accent, isLoading: loadingMix == .mostPlayed) { play(.mostPlayed) }
                 MixKey(title: "RADIO INFINITA", subtitle: radioSubtitle, systemImage: "infinity",
-                       led: Color(hex: 0x5EEAD4), isLoading: loadingMix == .radio) { play(.radio) }
+                       led: Theme.ledRed, isLoading: loadingMix == .radio) { play(.radio) }
                 MixKey(title: "RISCOPRI", subtitle: "artisti che non senti da un po'", systemImage: "arrow.counterclockwise",
                        led: nil, isLoading: loadingMix == .rediscover) { play(.rediscover) }
                 MixKey(title: "PODCAST", subtitle: podcastSubtitle, systemImage: "mic",

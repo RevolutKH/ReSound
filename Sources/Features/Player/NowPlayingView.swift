@@ -140,8 +140,8 @@ struct NowPlayingView: View {
             }
             Spacer()
             HStack(spacing: 8) {
-                BeatLED(isPlaying: player.isPlaying, color: accent, pulse: { player.currentPulse() })
-                Text(player.isPlaying ? "LIVE" : "PAUSA")
+                BeatLED(isPlaying: player.isPlaying, color: Theme.ledRed, pulse: { player.currentPulse() })
+                Text(player.isPlaying ? "IN ONDA" : "PAUSA")
                     .font(.doto(13, black: true))
                     .tracking(2)
             }
@@ -436,11 +436,10 @@ struct BeatLED: View {
     var body: some View {
         TimelineView(.animation(paused: !isPlaying || !AppSettings.animationsEnabled)) { _ in
             let beat = isPlaying ? pulse() : 0
-            Circle()
-                .fill(color)
+            RoundedRectangle(cornerRadius: 2)
+                .fill(isPlaying ? color : Theme.ledOff)
                 .frame(width: 8, height: 8)
-                .opacity(0.35 + 0.65 * beat)
-                .shadow(color: color, radius: 3 + 5 * beat)
+                .shadow(color: isPlaying ? color : .clear, radius: 4 + 4 * beat)
         }
         .accessibilityHidden(true)
     }

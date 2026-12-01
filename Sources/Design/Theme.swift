@@ -16,7 +16,10 @@ enum Theme {
     static let accent = Color(hex: 0xFF7A3D)
     static let purple = Color(hex: 0x7B2CBF)
     static let ledOff = Color(hex: 0x3A3340)
+    // Linguaggio dei LED (uguale al logo):
+    // rosso = in onda / sta suonando adesso · arancio = in coda, scelte e interruttori · verde = ascoltato, fatto, in uso.
     static let ledGreen = Color(hex: 0x4ADE80)
+    static let ledRed = Color(hex: 0xFF3B3B)
     static let surface = Color.white.opacity(0.06)
     static let stroke = Color.white.opacity(0.10)
     static let textSecondary = Color(hex: 0xF4EEF8).opacity(0.62)
@@ -83,20 +86,61 @@ enum AppearanceSetup {
 }
 
 /// Logo animato (onda sonora che "respira").
+/// Il logo: i due punti di Re:Sound, due LED quadrati (verde sopra, arancio sotto).
 struct LogoMark: View {
     var size: CGFloat = 64
-    @State private var pulse = false
+    var breathing = true
+    @State private var glow = false
 
     var body: some View {
-        Image(systemName: "waveform")
-            .font(.system(size: size, weight: .semibold))
-            .foregroundStyle(.white)
-            .scaleEffect(pulse ? 1.06 : 0.96)
-            .shadow(color: Theme.accent.opacity(0.7), radius: pulse ? 22 : 8)
-            .onAppear {
-                withAnimation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true)) {
-                    pulse = true
-                }
+        let side = size * 0.42
+        VStack(spacing: size * 0.1) {
+            led(Theme.ledGreen, side: side)
+            led(Theme.accent, side: side)
+        }
+        .frame(width: size, height: size)
+        .onAppear {
+            guard breathing else { return }
+            withAnimation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true)) { glow = true }
+        }
+        .accessibilityLabel("Re:Sound")
+    }
+
+    private func led(_ color: Color, side: CGFloat) -> some View {
+        RoundedRectangle(cornerRadius: side * 0.24, style: .continuous)
+            .fill(color)
+            .overlay(alignment: .top) {
+                RoundedRectangle(cornerRadius: side * 0.08, style: .continuous)
+                    .fill(.white.opacity(0.5))
+                    .frame(width: side * 0.72, height: side * 0.16)
+                    .padding(.top, side * 0.1)
             }
+            .frame(width: side, height: side)
+            .shadow(color: color.opacity(glow ? 0.9 : 0.55), radius: glow ? side * 0.45 : side * 0.25)
+    }
+}
+
+/// Scritta "RE:SOUND" con i due punti fatti dai LED del logo.
+struct Wordmark: View {
+    var size: CGFloat = 14
+
+    var body: some View {
+        HStack(spacing: size * 0.18) {
+            Text("RE").font(.doto(size, black: true))
+            VStack(spacing: size * 0.16) {
+                dot(Theme.ledGreen)
+                dot(Theme.accent)
+            }
+            Text("SOUND").font(.doto(size, black: true))
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Re:Sound")
+    }
+
+    private func dot(_ color: Color) -> some View {
+        RoundedRectangle(cornerRadius: size * 0.06)
+            .fill(color)
+            .frame(width: size * 0.24, height: size * 0.24)
+            .shadow(color: color, radius: size * 0.15)
     }
 }

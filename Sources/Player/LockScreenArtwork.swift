@@ -12,14 +12,15 @@ import Observation
 enum LockScreenArtwork {
     static let width = 720
     static let height = 960
-    static let fps: Int32 = 30
+    static let fps: Int32 = 24
     /// Durata del giro completo: tutti i movimenti tornano al punto di partenza.
     static let loopSeconds: Double = 10
-    private static let version = "v2"
+    private static let version = "v3"
 
     /// Annota cosa succede (si vede in Impostazioni › INFO), per capire se iOS usa la copertina animata.
     static func note(_ text: String) {
-        Task { @MainActor in LockArtworkStatus.shared.text = text }
+        let time = Date()
+        Task { @MainActor in LockArtworkStatus.shared.add(text, at: time) }
     }
 
     struct Input: @unchecked Sendable {
@@ -83,16 +84,22 @@ enum LockScreenArtwork {
     static func videoURL(for input: Input) async -> URL? {
         let url = fileURL(for: input.artworkID)
         if FileManager.default.fileExists(atPath: url.path) { return url }
-        return await Task.detached(priority: .userInitiated) {
-            let start = Date()
-            guard render(input, to: url) else {
-                note("Errore nella creazione del video")
-                return nil
-            }
-            prune()
-            note(String(format: "Video pronto (creato in %.1f s)", Date().timeIntervalSince(start)))
-            return url
-        }.value
+        // Un solo video per copertina: se si sta già creando, si aspetta quello.
+        let job = await LockVideoJobs.shared.start(artworkID: input.artworkID) {
+            await Task.detached(priority: .userInitiated) { () -> URL? in
+                let start = Date()
+                guard render(input, to: url) else {
+                    note("Errore nella creazione del video")
+                    return nil
+                }
+                prune()
+                note(String(format: "Video pronto (%.1f s)", Date().timeIntervalSince(start)))
+                return url
+            }.value
+        }
+        let result = await job.value
+        await LockVideoJobs.shared.finish(artworkID: input.artworkID)
+        return result
     }
 
     /// Il video c'è già?
@@ -177,8 +184,8 @@ enum LockScreenArtwork {
     /// e sopra la copertina ferma con angoli arrotondati e ombra.
     /// Il pannello si calcola a bassa risoluzione (un valore per LED) ed è velocissimo.
     final class FrameRenderer {
-        private let coverLayer: CGImage
-        private let coverRect: CGRect
+        /// Tutto ciò che non si muove (fessure, ombre, copertina) in un'unica immagine trasparente.
+        private var overlay: CGImage?
         private let colors: [(Float, Float, Float)]
         private let size = CGSize(width: LockScreenArtwork.width, height: LockScreenArtwork.height)
         private let columns = 54
@@ -218,8 +225,7 @@ enum LockScreenArtwork {
             ctx.setLineWidth(2)
             ctx.strokePath()
             guard let layer = ctx.makeImage() else { return nil }
-            coverLayer = layer
-            coverRect = rect.insetBy(dx: -pad, dy: -pad)
+            let coverRect = rect.insetBy(dx: -pad, dy: -pad)
 
             let palette = input.colors.isEmpty
                 ? [UIColor.orange, .systemPink, .yellow, .purple]
@@ -230,6 +236,25 @@ enum LockScreenArtwork {
                 return (Float(r * 255), Float(g * 255), Float(b * 255))
             }
             buffer = [UInt8](repeating: 255, count: columns * rows * 4)
+
+            // Strato fisso: fessure fra i LED, ombre in alto e in basso, copertina.
+            if let top = CGContext(data: nil, width: Int(w), height: Int(h), bitsPerComponent: 8, bytesPerRow: 0,
+                                   space: CGColorSpaceCreateDeviceRGB(),
+                                   bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) {
+                let pitchX = w / CGFloat(columns), pitchY = h / CGFloat(rows)
+                let gap: CGFloat = pitchX * 0.29
+                top.setFillColor(CGColor(red: 13 / 255, green: 10 / 255, blue: 16 / 255, alpha: 1))
+                for c in 1...columns { top.fill(CGRect(x: CGFloat(c) * pitchX - gap, y: 0, width: gap, height: h)) }
+                for r in 1...rows { top.fill(CGRect(x: 0, y: CGFloat(r) * pitchY - gap, width: w, height: gap)) }
+                let shade = [CGColor(gray: 0, alpha: 0.55), CGColor(gray: 0, alpha: 0),
+                             CGColor(gray: 0, alpha: 0), CGColor(gray: 0, alpha: 0.6)] as CFArray
+                if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: shade, locations: [0, 0.22, 0.72, 1]) {
+                    top.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: 0, y: h), options: [])
+                }
+                top.interpolationQuality = .high
+                top.draw(layer, in: coverRect)
+                overlay = top.makeImage()
+            }
         }
 
         /// time in secondi; tutto si ripete ogni `loopSeconds`, senza stacchi.
@@ -275,33 +300,44 @@ enum LockScreenArtwork {
                 context.interpolationQuality = .none
                 context.draw(ledImage, in: CGRect(origin: .zero, size: size))
             }
-            // Fessure fra i LED.
-            let pitchX = w / CGFloat(columns), pitchY = h / CGFloat(rows)
-            let gap: CGFloat = pitchX * 0.29
-            context.setFillColor(panel)
-            for c in 1...columns {
-                context.fill(CGRect(x: CGFloat(c) * pitchX - gap, y: 0, width: gap, height: h))
+            if let overlay {
+                context.interpolationQuality = .none
+                context.draw(overlay, in: CGRect(origin: .zero, size: size))
             }
-            for r in 1...rows {
-                context.fill(CGRect(x: 0, y: CGFloat(r) * pitchY - gap, width: w, height: gap))
-            }
-            // Più scuro in alto (orologio) e in basso (comandi).
-            let shade = [CGColor(gray: 0, alpha: 0.55), CGColor(gray: 0, alpha: 0),
-                         CGColor(gray: 0, alpha: 0), CGColor(gray: 0, alpha: 0.6)] as CFArray
-            if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: shade, locations: [0, 0.22, 0.72, 1]) {
-                context.drawLinearGradient(gradient, start: CGPoint(x: 0, y: 0), end: CGPoint(x: 0, y: h), options: [])
-            }
-            context.interpolationQuality = .high
-            context.draw(coverLayer, in: coverRect)
         }
     }
 }
 
-/// Ultima notizia sulla copertina animata (per la riga in Impostazioni).
+/// Ultimi passaggi della copertina animata, con l'orario (per la riga in Impostazioni).
 @MainActor
 @Observable
 final class LockArtworkStatus {
     static let shared = LockArtworkStatus()
-    var text = "Non ancora usata"
+    private(set) var lines: [String] = []
     var supported = "?"
+    var text: String { lines.isEmpty ? "Non ancora usata" : lines.joined(separator: "\n") }
+
+    func add(_ text: String, at date: Date) {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm:ss"
+        lines.insert("\(formatter.string(from: date)) \(text)", at: 0)
+        lines = Array(lines.prefix(4))
+    }
+}
+
+/// Un solo video alla volta per copertina: chi arriva dopo aspetta quello in corso.
+actor LockVideoJobs {
+    static let shared = LockVideoJobs()
+    private var jobs: [String: Task<URL?, Never>] = [:]
+
+    func running(artworkID: String) -> Task<URL?, Never>? { jobs[artworkID] }
+
+    func start(artworkID: String, _ work: @escaping @Sendable () async -> URL?) -> Task<URL?, Never> {
+        if let job = jobs[artworkID] { return job }
+        let job = Task { await work() }
+        jobs[artworkID] = job
+        return job
+    }
+
+    func finish(artworkID: String) { jobs[artworkID] = nil }
 }

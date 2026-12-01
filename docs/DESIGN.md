@@ -115,3 +115,7 @@ Concentriamoci. · Caffè e cassa dritta? · Vai di {artista} · Oggi {genere}? 
 ## Schermata di blocco (v2)
 - Stesso stile del player: pannello LED (54×72) a onde con i colori del brano, copertina ferma con angoli arrotondati, ombra e filo di luce. Giro di 10 s senza stacchi.
 - Il video si prepara appena parte il brano (non quando iOS lo chiede). In Impostazioni › INFO: «Copertina animata» (supportata o no) e «Ultimo stato».
+
+## Logo e LED (deciso)
+- Logo: i due punti di Re:Sound, due LED quadrati con riflesso e alone — verde sopra (#4ADE80), arancio sotto (#FF7A3D). Icona dell'app, schermata di accesso/avvio, scritta RE:SOUND in Impostazioni, i due punti dell'orologio in Home.
+- Linguaggio dei LED: ROSSO (#FF3B3B) = in onda / sta suonando adesso (radio, preset, mini-player, luce IN ONDA del player, episodio in ascolto, Radio infinita) · ARANCIO = in coda, scelte, interruttori · VERDE = ascoltato, fatto, in uso. Il turchese non si usa più.
