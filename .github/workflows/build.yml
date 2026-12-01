@@ -1,5 +1,7 @@
 # Compila Re:Sound su un Mac di GitHub e pubblica l'.ipa NON firmato.
 # Parte da solo a ogni modifica su "main", oppure a mano da Actions > Build IPA > Run workflow.
+# Quando pubblichi una Release (es. v1.1) dal sito di GitHub, compila e ci allega ReSound.ipa;
+# se la descrizione è vuota, la prende da docs/release-notes/<tag>.md.
 
 name: Build IPA
 
@@ -7,12 +9,14 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  release:
+    types: [published]
 
 permissions:
   contents: write
 
 concurrency:
-  group: build-ipa
+  group: build-ipa-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
@@ -73,7 +77,20 @@ jobs:
           name: xcodebuild-log
           path: xcodebuild.log
 
+      - name: Allega l'.ipa alla Release appena pubblicata
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+          BODY: ${{ github.event.release.body }}
+        run: |
+          gh release upload "$TAG" ReSound.ipa --clobber
+          if [ -z "$BODY" ] && [ -f "docs/release-notes/$TAG.md" ]; then
+            gh release edit "$TAG" --notes-file "docs/release-notes/$TAG.md"
+          fi
+
       - name: Pubblica l'.ipa nella Release "latest"
+        if: github.event_name != 'release'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
