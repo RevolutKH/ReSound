@@ -124,3 +124,7 @@ Concentriamoci. · Caffè e cassa dritta? · Vai di {artista} · Oggi {genere}? 
 - Nel video il player andava a ~15 fotogrammi al secondo. Cause: sfondo LED disegnato pixel per pixel dal processore a tutto schermo, pannello della Home che lavorava anche sotto il player, Home ricalcolata a ogni movimento dello scorrimento, lavori pesanti ad alta priorità al cambio brano.
 - Ora: il processore calcola solo un colore per LED (con tabelle di seni precalcolate); ingrandimento, fessure (piastrella ripetuta allineata ai pixel) e sfumature li fa la scheda grafica, fino a 60 fps. Pannello della Home fermo quando non si vede o quando il player è aperto. Scorrimento: cambia stato solo alla soglia. Analisi, buffer e video della schermata di blocco a priorità bassa.
 - Logo scelto: A5 DIRITTA — due LED quadrati (verde sopra, arancio sotto) con sfumatura, filo di luce, riflesso e alone, scritta RE:SOUND (Doto) sotto, tutto centrato. Icona dell'app e logo di avvio/accesso.
+
+## Player dei podcast
+- Tasti: PUNTATE (apre la pagina di quel podcast con tutte le puntate) · −15 · PLAY · +30 · velocità ×1 → ×1.5 → ×2 (LED arancio se non è ×1; ricordata). La voce resta naturale a velocità alta (timeDomain).
+- Il display del player è una vista a parte: il tempo che scorre non ridisegna più tutto il player. Copertine oltre 1000 px rimpicciolite prima di mostrarle.

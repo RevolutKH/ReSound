@@ -52,6 +52,9 @@ final class AppSession {
     /// Il saluto della Home, scelto una volta a ogni apertura dell'app.
     var greeting: String?
 
+    /// Podcast da aprire nella scheda Podcast (es. dal tasto PUNTATE del player).
+    var podcastToOpen: Podcast?
+
     /// Preferiti cambiati in questa sessione (id -> preferito sì/no).
     var starOverrides: [String: Bool] = [:]
 

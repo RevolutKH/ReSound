@@ -29,7 +29,7 @@ actor ArtworkCache {
         let file = folder.appendingPathComponent(Self.safeFileName(key))
         let task = Task<UIImage?, Never>.detached(priority: .userInitiated) {
             if let data = try? Data(contentsOf: file), let image = UIImage(data: data) {
-                return image.preparingForDisplay() ?? image
+                return Self.prepared(image)
             }
             guard
                 let result = try? await URLSession.shared.data(from: url),
@@ -37,7 +37,7 @@ actor ArtworkCache {
                 let image = UIImage(data: result.0)
             else { return nil }
             try? result.0.write(to: file, options: .atomic)
-            return image.preparingForDisplay() ?? image
+            return Self.prepared(image)
         }
 
         inFlight[key] = task
@@ -45,6 +45,19 @@ actor ArtworkCache {
         inFlight[key] = nil
         if let image { memory.setObject(image, forKey: key as NSString) }
         return image
+    }
+
+    /// Pronta da mostrare (decodificata fuori dal filo principale) e al massimo 1000 px di lato:
+    /// le copertine enormi dei podcast pesavano in memoria e facevano scattare gli elenchi.
+    private static func prepared(_ image: UIImage) -> UIImage {
+        let pixels = CGSize(width: image.size.width * image.scale, height: image.size.height * image.scale)
+        let longest = max(pixels.width, pixels.height)
+        if longest > 1000 {
+            let factor = 1000 / longest
+            let target = CGSize(width: pixels.width * factor, height: pixels.height * factor)
+            if let small = image.preparingThumbnail(of: target) { return small }
+        }
+        return image.preparingForDisplay() ?? image
     }
 
     private static func safeFileName(_ key: String) -> String {

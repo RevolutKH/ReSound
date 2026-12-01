@@ -39,6 +39,7 @@ enum AppTab: Hashable, CaseIterable {
 /// e al suo posto il nostro modulo (mini-player + 5 tasti).
 struct MainTabView: View {
     @Environment(PlayerController.self) private var player
+    @Environment(AppSession.self) private var session
     @State private var tab: AppTab = .home
     @State private var deckHeight: CGFloat = 90
 
@@ -73,6 +74,9 @@ struct MainTabView: View {
         .fullScreenCover(isPresented: $player.showFullPlayer) {
             NowPlayingView()
                 .presentationBackground(.clear)
+        }
+        .onChange(of: session.podcastToOpen) { _, podcast in
+            if podcast != nil { tab = .podcast }
         }
     }
 

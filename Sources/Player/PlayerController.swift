@@ -42,6 +42,19 @@ final class PlayerController {
     private(set) var station: RadioStation?
     /// Cosa sta passando la radio adesso, se la stazione lo comunica ("Artista - Titolo").
     private(set) var streamTitle: String?
+    /// Velocità dei podcast (1×, 1,5×, 2×). La musica va sempre a 1×.
+    private(set) var podcastSpeed: Float = {
+        let saved = UserDefaults.standard.float(forKey: "podcasts.speed")
+        return [1, 1.5, 2].contains(saved) ? saved : 1
+    }()
+
+    var podcastSpeedLabel: String {
+        podcastSpeed == 1 ? "×1" : (podcastSpeed == 2 ? "×2" : "×1.5")
+    }
+
+    /// Velocità che vale adesso.
+    private var currentRate: Float { currentSong?.isPodcast == true ? podcastSpeed : 1 }
+
     /// C'è qualcosa nel lettore (brano o radio)?
     var hasMedia: Bool { currentSong != nil || station != nil }
 
@@ -196,6 +209,21 @@ final class PlayerController {
         originalQueue.append(song)
         currentIndex = insertAt
         loadCurrent(autoPlay: true)
+    }
+
+    /// Tasto velocità del player dei podcast: 1× → 1,5× → 2× → 1×.
+    func cyclePodcastSpeed() {
+        podcastSpeed = podcastSpeed == 1 ? 1.5 : (podcastSpeed == 1.5 ? 2 : 1)
+        UserDefaults.standard.set(podcastSpeed, forKey: "podcasts.speed")
+        applyRate()
+    }
+
+    /// Imposta la velocità giusta sul lettore (anche per quando riparte dopo una pausa).
+    private func applyRate() {
+        let rate = currentRate
+        active.defaultRate = rate
+        if active.rate > 0, active.rate != rate { active.rate = rate }
+        updateNowPlaying()
     }
 
     /// Avanti o indietro di qualche secondo (podcast).
@@ -488,6 +516,7 @@ final class PlayerController {
             return nil
         }
         let item = AVPlayerItem(url: url)
+        if song.isPodcast { item.audioTimePitchAlgorithm = .timeDomain }
         Equalizer.attach(to: item)
         return item
     }
@@ -552,7 +581,7 @@ final class PlayerController {
         lastPodcastSave = 0
         outroSkipped = false
         updateSkipCommands(podcast: song.isPodcast)
-        updateNowPlaying()
+        applyRate()
         loadArtwork(for: song)
         prepareBuffer()
 
@@ -1109,7 +1138,7 @@ final class PlayerController {
                 MPMediaItemPropertyTitle: streamTitle ?? station.name,
                 MPMediaItemPropertyArtist: station.name,
                 MPNowPlayingInfoPropertyIsLiveStream: true,
-                MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? 1.0 : 0.0,
+                MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? Double(currentRate) : 0.0,
                 MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue
             ]
             if let image = currentArtwork {
@@ -1134,7 +1163,7 @@ final class PlayerController {
             MPMediaItemPropertyAlbumTitle: song.album ?? "",
             MPMediaItemPropertyPlaybackDuration: duration,
             MPNowPlayingInfoPropertyElapsedPlaybackTime: currentTime,
-            MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? 1.0 : 0.0,
+            MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? Double(currentRate) : 0.0,
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue
         ]
         if let image = currentArtwork {

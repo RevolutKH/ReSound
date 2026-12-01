@@ -13,7 +13,6 @@ struct NowPlayingView: View {
     @State private var volumePinned = false
     @State private var closeTask: Task<Void, Never>?
 
-    @State private var scrubFraction: Double?
     @State private var playlistOpen = false
     @State private var showQueue = false
     @State private var showLyrics = false
@@ -106,7 +105,7 @@ struct NowPlayingView: View {
             artwork(song)
             titleRow(song)
                 .zIndex(2)
-            display(song)
+            PlayerDisplay(song: song, accent: accent)
             controls
             Spacer(minLength: 0)
             bottomRow
@@ -254,49 +253,64 @@ struct NowPlayingView: View {
 
     // MARK: - Display
 
-    private func display(_ song: Song) -> some View {
-        let duration = max(player.duration, 1)
-        let fraction = scrubFraction ?? player.progress
-        let shown = fraction * player.duration
-        return VStack(spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(Format.time(Int(shown)))
-                    .font(.doto(34, black: true))
-                    .foregroundStyle(accent)
-                    .shadow(color: accent.opacity(0.8), radius: 8)
-                Spacer()
-                if player.isBuffering {
-                    ProgressView().controlSize(.mini).tint(accent)
-                }
-                Text("-" + Format.time(Int(max(player.duration - shown, 0))))
-                    .font(.doto(16, black: true))
-                    .foregroundStyle(Theme.textTertiary)
-            }
-
-            TickScrubBar(fraction: fraction, accent: accent, isDragging: scrubFraction != nil,
-                         waveform: player.waveform) { value in
-                scrubFraction = value
-            } onEnded: { value in
-                player.seek(to: value * duration)
-                scrubFraction = nil
-            }
-
-            HStack {
-                Text(bpmLabel(song))
-                Spacer()
-                Text(song.qualityLabel)
-            }
-            .font(.doto(12, black: true))
-            .foregroundStyle(Theme.textSecondary)
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 14)
-        .recessed(cornerRadius: 20)
-    }
-
     // MARK: - Tasti
 
+    @ViewBuilder
     private var controls: some View {
+        if player.currentSong?.isPodcast == true {
+            podcastControls
+        } else {
+            musicControls
+        }
+    }
+
+    /// Podcast: a sinistra la pagina del podcast, al centro −15 / play / +30, a destra la velocità.
+    private var podcastControls: some View {
+        HStack(spacing: 0) {
+            HardKey(accessibilityLabel: "Tutte le puntate di questo podcast", action: openPodcastPage) {
+                VStack(spacing: 5) {
+                    Image(systemName: "list.bullet.rectangle")
+                        .font(.system(size: 15, weight: .bold))
+                    Text("PUNTATE").font(.doto(9, black: true))
+                }
+            }
+            Spacer(minLength: 4)
+            HardKey(haptic: .medium, accessibilityLabel: "Indietro 15 secondi", action: { player.skip(by: -15) }) {
+                Text("-15").font(.doto(16, black: true))
+            }
+            Spacer(minLength: 4)
+            HardKey(kind: .hot(player.palette.key), haptic: .heavy,
+                    accessibilityLabel: player.isPlaying ? "Pausa" : "Riproduci",
+                    action: { player.togglePlayPause() }) {
+                GlyphView(glyph: player.isPlaying ? .pause : .play, size: 24)
+            }
+            Spacer(minLength: 4)
+            HardKey(haptic: .medium, accessibilityLabel: "Avanti 30 secondi", action: { player.skip(by: 30) }) {
+                Text("+30").font(.doto(16, black: true))
+            }
+            Spacer(minLength: 4)
+            HardKey(accessibilityLabel: "Velocità \(player.podcastSpeedLabel)", action: { player.cyclePodcastSpeed() }) {
+                VStack(spacing: 5) {
+                    Text(player.podcastSpeedLabel).font(.doto(13, black: true))
+                    LED(on: player.podcastSpeed != 1, color: accent)
+                }
+            }
+        }
+        .padding(12)
+        .background(
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                .fill(Color.black.opacity(0.38).shadow(.inner(color: .black.opacity(0.6), radius: 8, y: 2)))
+        )
+    }
+
+    private func openPodcastPage() {
+        guard let feed = player.currentSong?.podcastFeed,
+              let podcast = session.podcastStore.podcasts.first(where: { $0.feedURL == feed }) else { return }
+        session.podcastToOpen = podcast
+        dismiss()
+    }
+
+    private var musicControls: some View {
         HStack(spacing: 0) {
             HardKey(accessibilityLabel: player.shuffle ? "Casuale attivo" : "Casuale", action: { player.toggleShuffle() }) {
                 VStack(spacing: 5) {
@@ -337,13 +351,6 @@ struct NowPlayingView: View {
     }
 
     /// BPM del file, oppure quello riconosciuto ascoltando (con la tilde).
-    private func bpmLabel(_ song: Song) -> String {
-        if song.isPodcast { return (song.album ?? "").uppercased() }
-        if let bpm = song.bpm, bpm > 30 { return "\(bpm) BPM" }
-        if let detected = player.detectedBPM { return "\(detected) BPM" }
-        if !player.analysisStatus.isEmpty { return player.analysisStatus + "…" }
-        return "— BPM"
-    }
 
     private var repeatLabel: String {
         switch player.repeatMode {
@@ -704,5 +711,63 @@ struct AddToPlaylistSheet: View {
                 errorMessage = error.localizedDescription
             }
         }
+    }
+}
+
+
+/// Il display del player (tempo, tacche, BPM e qualità). È una vista a parte:
+/// il tempo cambia 4 volte al secondo e così si ridisegna solo questo, non tutto il player.
+struct PlayerDisplay: View {
+    let song: Song
+    let accent: Color
+    @Environment(PlayerController.self) private var player
+    @State private var scrubFraction: Double?
+
+    var body: some View {
+        let duration = max(player.duration, 1)
+        let fraction = scrubFraction ?? player.progress
+        let shown = fraction * player.duration
+        VStack(spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(Format.time(Int(shown)))
+                    .font(.doto(34, black: true))
+                    .foregroundStyle(accent)
+                    .shadow(color: accent.opacity(0.8), radius: 8)
+                Spacer()
+                if player.isBuffering {
+                    ProgressView().controlSize(.mini).tint(accent)
+                }
+                Text("-" + Format.time(Int(max(player.duration - shown, 0))))
+                    .font(.doto(16, black: true))
+                    .foregroundStyle(Theme.textTertiary)
+            }
+
+            TickScrubBar(fraction: fraction, accent: accent, isDragging: scrubFraction != nil,
+                         waveform: player.waveform) { value in
+                scrubFraction = value
+            } onEnded: { value in
+                player.seek(to: value * duration)
+                scrubFraction = nil
+            }
+
+            HStack {
+                Text(bpmLabel)
+                Spacer()
+                Text(song.isPodcast && player.podcastSpeed != 1 ? "PODCAST · \(player.podcastSpeedLabel)" : song.qualityLabel)
+            }
+            .font(.doto(12, black: true))
+            .foregroundStyle(Theme.textSecondary)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .recessed(cornerRadius: 20)
+    }
+
+    private var bpmLabel: String {
+        if song.isPodcast { return (song.album ?? "").uppercased() }
+        if let bpm = song.bpm, bpm > 30 { return "\(bpm) BPM" }
+        if let detected = player.detectedBPM { return "\(detected) BPM" }
+        if !player.analysisStatus.isEmpty { return player.analysisStatus + "…" }
+        return "— BPM"
     }
 }

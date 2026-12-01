@@ -3,10 +3,12 @@ import SwiftUI
 /// Scheda Podcast: i podcast che segui e gli ultimi episodi usciti.
 struct PodcastsView: View {
     @Environment(PodcastStore.self) private var store
+    @Environment(AppSession.self) private var session
     @State private var showSearch = false
+    @State private var path: [Podcast] = []
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     header
@@ -30,6 +32,12 @@ struct PodcastsView: View {
             .refreshable { await store.refreshAll(force: true) }
             .task { await store.refreshAll() }
             .navigationDestination(for: Podcast.self) { PodcastDetailView(podcast: $0) }
+            .task(id: session.podcastToOpen?.id) {
+                // Aperto dal player: si va diretti alla pagina di quel podcast.
+                guard let podcast = session.podcastToOpen else { return }
+                path = [podcast]
+                session.podcastToOpen = nil
+            }
             .sheet(isPresented: $showSearch) { PodcastSearchView() }
         }
     }
