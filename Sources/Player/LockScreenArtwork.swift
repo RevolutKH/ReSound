@@ -86,7 +86,7 @@ enum LockScreenArtwork {
         if FileManager.default.fileExists(atPath: url.path) { return url }
         // Un solo video per copertina: se si sta già creando, si aspetta quello.
         let job = await LockVideoJobs.shared.start(artworkID: input.artworkID) {
-            await Task.detached(priority: .userInitiated) { () -> URL? in
+            await Task.detached(priority: .utility) { () -> URL? in
                 let start = Date()
                 guard render(input, to: url) else {
                     note("Errore nella creazione del video")

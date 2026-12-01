@@ -119,3 +119,7 @@ Concentriamoci. · Caffè e cassa dritta? · Vai di {artista} · Oggi {genere}? 
 ## Logo e LED (deciso)
 - Logo: i due punti di Re:Sound, due LED quadrati con riflesso e alone — verde sopra (#4ADE80), arancio sotto (#FF7A3D). Icona dell'app, schermata di accesso/avvio, scritta RE:SOUND in Impostazioni, i due punti dell'orologio in Home.
 - Linguaggio dei LED: ROSSO (#FF3B3B) = in onda / sta suonando adesso (radio, preset, mini-player, luce IN ONDA del player, episodio in ascolto, Radio infinita) · ARANCIO = in coda, scelte, interruttori · VERDE = ascoltato, fatto, in uso. Il turchese non si usa più.
+
+## Fluidità (dicembre)
+- Nel video il player andava a ~15 fotogrammi al secondo. Cause: sfondo LED disegnato pixel per pixel dal processore a tutto schermo, pannello della Home che lavorava anche sotto il player, Home ricalcolata a ogni movimento dello scorrimento, lavori pesanti ad alta priorità al cambio brano.
+- Ora: il processore calcola solo un colore per LED (con tabelle di seni precalcolate); ingrandimento, fessure (piastrella ripetuta allineata ai pixel) e sfumature li fa la scheda grafica, fino a 60 fps. Pannello della Home fermo quando non si vede o quando il player è aperto. Scorrimento: cambia stato solo alla soglia. Analisi, buffer e video della schermata di blocco a priorità bassa.

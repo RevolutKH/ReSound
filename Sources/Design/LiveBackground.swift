@@ -41,6 +41,9 @@ final class BackgroundClock {
 /// Sfondo del player: un pannello di piccoli LED quadrati (come un display a matrice).
 /// Onde di luce con i colori della copertina ci scorrono sopra, più veloci nei brani veloci e intensi,
 /// più lente in quelli tranquilli. Sempre fluide, mai a tempo col battito.
+///
+/// Leggero: il processore calcola solo un colore per LED (una piccola immagine),
+/// l'ingrandimento, le fessure fra i LED e le sfumature li fa la scheda grafica.
 struct LiveBackground: View {
     var palette: AlbumPalette
     var bpm: Double
@@ -50,7 +53,7 @@ struct LiveBackground: View {
 
     @State private var clock = BackgroundClock()
     @State private var field = LEDField()
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.displayScale) private var displayScale
     @AppStorage(AppSettings.Keys.animations) private var animationsEnabled = true
 
     var body: some View {
@@ -58,59 +61,87 @@ struct LiveBackground: View {
         // non "Riduci movimento" di iOS (che altrimenti lo fermava del tutto).
         let animate = isPlaying && animationsEnabled
         let colors = palette.colors.map { LEDField.rgb($0) }
-        TimelineView(.animation(minimumInterval: 1.0 / 40, paused: !animate)) { timeline in
-            let time = timeline.date.timeIntervalSinceReferenceDate
-            let _ = clock.advance(to: time,
-                                  targetSpeed: max(bpm, 60) / 120 * (0.35 + 0.5 * clock.level),
-                                  targetLevel: animate ? energy() : 0.35)
-            let phase = clock.phase
-            let level = clock.level
-            Canvas(opaque: true, rendersAsynchronously: true) { context, size in
-                guard let image = field.render(size: size, time: phase, level: level, colors: colors) else { return }
-                // I LED: un colore per quadratino, ingrandito senza sfumare.
-                context.draw(Image(decorative: image, scale: 1).interpolation(.none),
-                             in: CGRect(x: 0, y: 0, width: CGFloat(field.columns) * LEDField.pitch,
-                                        height: CGFloat(field.rows) * LEDField.pitch))
-                // Le fessure fra un LED e l'altro.
-                let gap = LEDField.pitch - LEDField.square
-                var gaps = Path()
-                var x = LEDField.square
-                while x < size.width {
-                    gaps.addRect(CGRect(x: x, y: 0, width: gap, height: size.height))
-                    x += LEDField.pitch
+        let grid = LEDGrid(scale: displayScale)
+        GeometryReader { geo in
+            let columns = Int((geo.size.width / grid.pitch).rounded(.up))
+            let rows = Int((geo.size.height / grid.pitch).rounded(.up))
+            ZStack(alignment: .topLeading) {
+                TimelineView(.animation(minimumInterval: 1.0 / 60, paused: !animate)) { timeline in
+                    let _ = clock.advance(to: timeline.date.timeIntervalSinceReferenceDate,
+                                          targetSpeed: max(bpm, 60) / 120 * (0.35 + 0.5 * clock.level),
+                                          targetLevel: animate ? energy() : 0.35)
+                    if let image = field.render(columns: columns, rows: rows, time: clock.phase,
+                                                level: clock.level, colors: colors) {
+                        Image(decorative: image, scale: 1)
+                            .interpolation(.none)
+                            .resizable()
+                            .frame(width: CGFloat(columns) * grid.pitch, height: CGFloat(rows) * grid.pitch)
+                    }
                 }
-                var y = LEDField.square
-                while y < size.height {
-                    gaps.addRect(CGRect(x: 0, y: y, width: size.width, height: gap))
-                    y += LEDField.pitch
-                }
-                context.fill(gaps, with: .color(LEDField.panel))
+                // Fessure fra i LED: una piastrella ripetuta, disegnata una volta sola.
+                Image(uiImage: grid.tile)
+                    .resizable(resizingMode: .tile)
+                    .frame(width: CGFloat(columns) * grid.pitch, height: CGFloat(rows) * grid.pitch)
                 // In basso il pannello sfuma nel nero: i tasti restano leggibili.
-                context.fill(Path(CGRect(origin: .zero, size: size)), with: .linearGradient(
-                    Gradient(stops: [
-                        .init(color: LEDField.panel.opacity(0), location: 0.5),
-                        .init(color: LEDField.panel.opacity(0.55), location: 0.75),
-                        .init(color: LEDField.panel.opacity(0.92), location: 1)
-                    ]),
-                    startPoint: .zero, endPoint: CGPoint(x: 0, y: size.height)))
+                LinearGradient(stops: [
+                    .init(color: LEDField.panel.opacity(0), location: 0.5),
+                    .init(color: LEDField.panel.opacity(0.55), location: 0.75),
+                    .init(color: LEDField.panel.opacity(0.92), location: 1)
+                ], startPoint: .top, endPoint: .bottom)
             }
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+            .clipped()
         }
+        .background(LEDField.panel)
         .ignoresSafeArea()
+        .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
 }
 
+/// Misure dei LED allineate ai pixel dello schermo, e la piastrella con la fessura.
+struct LEDGrid {
+    let pitch: CGFloat
+    let tile: UIImage
+
+    init(scale: CGFloat) {
+        // Su iPhone a 3x: 13 pixel per LED (9 di luce + 4 di fessura).
+        let pixelPitch: CGFloat = scale >= 3 ? 13 : 9
+        let pixelSquare: CGFloat = scale >= 3 ? 9 : 6
+        let s = max(scale, 1)
+        pitch = pixelPitch / s
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = s
+        format.opaque = false
+        let side = pixelPitch / s
+        let square = pixelSquare / s
+        let panel = UIColor(red: 13 / 255, green: 10 / 255, blue: 16 / 255, alpha: 1)
+        tile = UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format).image { context in
+            panel.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: side, height: side))
+            context.cgContext.clear(CGRect(x: 0, y: 0, width: square, height: square))
+        }
+    }
+}
+
 /// Calcola il colore di ogni LED (uno per quadratino) in una piccola immagine.
+/// Le onde sono somme di seni: i pezzi che dipendono solo dalla colonna o dalla riga
+/// si calcolano una volta per colonna/riga, così per ogni LED restano poche moltiplicazioni.
 final class LEDField {
-    /// Passo dei LED e lato del quadratino acceso (in punti).
-    static let pitch: CGFloat = 4.5
-    static let square: CGFloat = 3.2
     static let panel = Color(red: 13 / 255, green: 10 / 255, blue: 16 / 255)
     private static let off: (Float, Float, Float) = (28, 23, 32)
 
     private(set) var columns = 0
     private(set) var rows = 0
     private var buffer: [UInt8] = []
+    private var radialSin: [Float] = []
+    private var radialCos: [Float] = []
+    private var rowSin: [Float] = []
+    private var rowCos: [Float] = []
+    private var colA: [Float] = []
+    private var colS: [Float] = []
+    private var colC: [Float] = []
+    private var rowB: [Float] = []
 
     static func rgb(_ color: Color) -> (Float, Float, Float) {
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
@@ -118,46 +149,75 @@ final class LEDField {
         return (Float(r * 255), Float(g * 255), Float(b * 255))
     }
 
-    func render(size: CGSize, time: Double, level: Double, colors: [(Float, Float, Float)]) -> CGImage? {
-        let cols = Int((size.width / Self.pitch).rounded(.up))
-        let rws = Int((size.height / Self.pitch).rounded(.up))
-        guard cols > 0, rws > 0, !colors.isEmpty else { return nil }
-        if cols != columns || rws != rows {
-            columns = cols
-            rows = rws
-            buffer = [UInt8](repeating: 255, count: cols * rws * 4)
+    /// Un'unità di "onda" ogni 9 LED circa.
+    private let scale: Float = 1 / 9
+
+    private func setup(columns cols: Int, rows rws: Int) {
+        columns = cols
+        rows = rws
+        buffer = [UInt8](repeating: 255, count: cols * rws * 4)
+        radialSin = []
+        radialCos = []
+        radialSin.reserveCapacity(cols * rws)
+        radialCos.reserveCapacity(cols * rws)
+        for row in 0..<rws {
+            for column in 0..<cols {
+                let dx = Float(column) * scale - 3, dy = Float(row) * scale - 5
+                let r = (dx * dx + dy * dy).squareRoot() * 1.2
+                radialSin.append(sinf(r))
+                radialCos.append(cosf(r))
+            }
         }
+        rowSin = (0..<rws).map { sinf(Float($0) * scale * 0.7) }
+        rowCos = (0..<rws).map { cosf(Float($0) * scale * 0.7) }
+        colA = [Float](repeating: 0, count: cols)
+        colS = [Float](repeating: 0, count: cols)
+        colC = [Float](repeating: 0, count: cols)
+        rowB = [Float](repeating: 0, count: rws)
+    }
+
+    func render(columns cols: Int, rows rws: Int, time: Double, level: Double,
+                colors: [(Float, Float, Float)]) -> CGImage? {
+        guard cols > 0, rws > 0, !colors.isEmpty else { return nil }
+        if cols != columns || rws != rows { setup(columns: cols, rows: rws) }
         let t = Float(time * 0.7)
-        let boost = Float(0.6 + 0.7 * level)
+        let st = sinf(t), ct = cosf(t)
+        for c in 0..<cols {
+            let x = Float(c) * scale
+            colA[c] = sinf(x * 1.3 + t)
+            colS[c] = sinf(x * 0.7 + t * 0.6)
+            colC[c] = cosf(x * 0.7 + t * 0.6)
+        }
+        for r in 0..<rws {
+            rowB[r] = sinf(Float(r) * scale * 1.1 - t * 0.8)
+        }
+        let boost = Float(0.6 + 0.7 * level) * 1.3
         let palette = colors.count >= 4 ? Array(colors.prefix(4)) : colors + Array(repeating: colors[0], count: 4 - colors.count)
-        // Un'unità di "onda" ogni 9 LED circa: onde più piccole, il movimento si vede meglio.
-        let scale: Float = 1 / 9
+        let shift = t * 0.2
+        let off = Self.off
         buffer.withUnsafeMutableBufferPointer { pixels in
+            var cell = 0
             for row in 0..<rws {
-                let y = Float(row) * scale
-                let waveY = sinf(y * 1.1 - t * 0.8)
+                let b = rowB[row], rs = rowSin[row], rc = rowCos[row]
                 for column in 0..<cols {
-                    let x = Float(column) * scale
-                    let dx = x - 3, dy = y - 5
-                    let n = sinf(x * 1.3 + t) + waveY + sinf((x + y) * 0.7 + t * 0.6)
-                        + sinf((dx * dx + dy * dy).squareRoot() * 1.2 - t)
-                    // Più contrasto fra zone accese e spente, così le onde si leggono anche con colori simili.
-                    var v = powf((n + 4) / 8, 2.3) * boost * 1.3
-                    v = min(v * 1.15, 1)
-                    // Colore: scorre lungo le 4 tinte della copertina.
-                    var p = (n * 0.55 + t * 0.2).truncatingRemainder(dividingBy: 4)
+                    // sin(diagonale) = sin(a+b) = sin a cos b + cos a sin b
+                    let diagonal = colS[column] * rc + colC[column] * rs
+                    // sin(R - t) = sin R cos t - cos R sin t
+                    let radial = radialSin[cell] * ct - radialCos[cell] * st
+                    let n = colA[column] + b + diagonal + radial
+                    let q = (n + 4) * 0.125
+                    let v = min(q * q * (0.55 + 0.45 * q) * boost, 1)
+                    var p = (n * 0.55 + shift).truncatingRemainder(dividingBy: 4)
                     if p < 0 { p += 4 }
-                    let i = Int(p) % 4
-                    let f = p - Float(Int(p))
+                    let i = Int(p)
+                    let f = p - Float(i)
                     let smooth = f * f * (3 - 2 * f)
-                    let a = palette[i], b = palette[(i + 1) % 4]
-                    let r = a.0 + (b.0 - a.0) * smooth
-                    let g = a.1 + (b.1 - a.1) * smooth
-                    let bl = a.2 + (b.2 - a.2) * smooth
-                    let index = (row * cols + column) * 4
-                    pixels[index] = UInt8(min(Self.off.0 + (r - Self.off.0) * v, 255))
-                    pixels[index + 1] = UInt8(min(Self.off.1 + (g - Self.off.1) * v, 255))
-                    pixels[index + 2] = UInt8(min(Self.off.2 + (bl - Self.off.2) * v, 255))
+                    let a0 = palette[i & 3], a1 = palette[(i + 1) & 3]
+                    let index = cell * 4
+                    pixels[index] = UInt8(min(off.0 + (a0.0 + (a1.0 - a0.0) * smooth - off.0) * v, 255))
+                    pixels[index + 1] = UInt8(min(off.1 + (a0.1 + (a1.1 - a0.1) * smooth - off.1) * v, 255))
+                    pixels[index + 2] = UInt8(min(off.2 + (a0.2 + (a1.2 - a0.2) * smooth - off.2) * v, 255))
+                    cell += 1
                 }
             }
         }

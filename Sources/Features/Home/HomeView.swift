@@ -3,6 +3,8 @@ import SwiftUI
 struct HomeView: View {
     /// Il tasto PODCAST porta alla scheda Podcast.
     var openPodcasts: () -> Void = {}
+    /// La Home è la scheda visibile? Se no, il pannello LED si ferma (non consuma).
+    var isVisible: Bool = true
 
     @Environment(AppSession.self) private var session
     @Environment(PlayerController.self) private var player
@@ -15,8 +17,9 @@ struct HomeView: View {
     @State private var errorMessage: String?
     @State private var showAccount = false
     @State private var loadingMix: Mix?
-    /// Quanto hai scorso: sotto l'ora compare il fondo pieno solo quando il pannello LED è uscito.
-    @State private var scrollOffset: CGFloat = 0
+    /// Hai scorso giù? Sotto l'ora compare il fondo pieno. Cambia solo quando passi la soglia,
+    /// così scorrere non ricalcola tutta la pagina a ogni movimento del dito.
+    @State private var scrolledDown = false
 
     enum Mix { case mostPlayed, radio, rediscover }
 
@@ -55,8 +58,9 @@ struct HomeView: View {
                 // Sotto l'ora: trasparente sul pannello LED, fondo pieno quando scorri giù.
                 Color.clear
                     .frame(height: 0)
-                    .background(Theme.background.opacity(min(max(-scrollOffset / 80, 0), 1))
+                    .background(Theme.background.opacity(scrolledDown ? 1 : 0)
                         .ignoresSafeArea(edges: .top))
+                    .animation(.easeOut(duration: 0.2), value: scrolledDown)
                     .allowsHitTesting(false)
             }
             .toolbar(.hidden, for: .navigationBar)
@@ -149,7 +153,8 @@ struct HomeView: View {
         .frame(maxWidth: .infinity, minHeight: 250, alignment: .topLeading)
         .background(alignment: .top) {
             // Lo stesso pannello a LED del player, con i colori dell'ultimo brano; sfuma nel fondo.
-            LiveBackground(palette: player.palette, bpm: player.effectiveBPM, isPlaying: player.isPlaying,
+            LiveBackground(palette: player.palette, bpm: player.effectiveBPM,
+                           isPlaying: player.isPlaying && isVisible && !player.showFullPlayer,
                            energy: { player.currentEnergy() })
                 .mask(LinearGradient(stops: [.init(color: .black, location: 0),
                                              .init(color: .black, location: 0.6),
@@ -159,10 +164,10 @@ struct HomeView: View {
                 .ignoresSafeArea(edges: .top)
                 .allowsHitTesting(false)
         }
-        .onGeometryChange(for: CGFloat.self) { proxy in
-            proxy.frame(in: .scrollView).minY
+        .onGeometryChange(for: Bool.self) { proxy in
+            proxy.frame(in: .scrollView).minY < -60
         } action: { value in
-            scrollOffset = value
+            scrolledDown = value
         }
     }
 

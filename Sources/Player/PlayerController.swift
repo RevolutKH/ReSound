@@ -640,7 +640,7 @@ final class PlayerController {
             client.streamURL(for: song).map { (song, $0) }
         }
 
-        Task {
+        Task(priority: .utility) {
             await TrackCache.shared.trim(keeping: keep)
             if let currentURL {
                 await self.analyzeCurrent(current, from: currentURL)
@@ -849,7 +849,7 @@ final class PlayerController {
             // Il video si prepara subito, così è pronto quando guardi la schermata di blocco.
             if !LockScreenArtwork.isReady(input) {
                 LockScreenArtwork.note("Preparo il video…")
-                Task.detached(priority: .utility) { _ = await LockScreenArtwork.videoURL(for: input) }
+                Task.detached(priority: .background) { _ = await LockScreenArtwork.videoURL(for: input) }
             }
             self.lockArtworkInput = input
             self.lockPreview = preview

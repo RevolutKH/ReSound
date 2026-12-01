@@ -81,7 +81,7 @@ struct MainTabView: View {
         switch item {
         case .library: LibraryView()
         case .radio: RadioView()
-        case .home: HomeView(openPodcasts: { tab = .podcast })
+        case .home: HomeView(openPodcasts: { tab = .podcast }, isVisible: tab == .home)
         case .podcast: PodcastsView()
         case .search: SearchView()
         }
