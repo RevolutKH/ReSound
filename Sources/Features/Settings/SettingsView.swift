@@ -101,6 +101,8 @@ struct SettingsView: View {
 
                 section("INFO") {
                     infoRow("Versione", appVersion)
+                    infoRow("Copertina animata", LockArtworkStatus.shared.supported)
+                    infoRow("Ultimo stato", LockArtworkStatus.shared.text)
                     infoRow("Font", "Doto · licenza OFL")
                 }
             }

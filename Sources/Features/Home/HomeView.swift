@@ -1,8 +1,12 @@
 import SwiftUI
 
 struct HomeView: View {
+    /// Il tasto PODCAST porta alla scheda Podcast.
+    var openPodcasts: () -> Void = {}
+
     @Environment(AppSession.self) private var session
     @Environment(PlayerController.self) private var player
+    @Environment(PodcastStore.self) private var podcasts
 
     @State private var recent: [Album] = []
     @State private var newest: [Album] = []
@@ -11,15 +15,16 @@ struct HomeView: View {
     @State private var errorMessage: String?
     @State private var showAccount = false
     @State private var loadingMix: Mix?
+    /// Quanto hai scorso: sotto l'ora compare il fondo pieno solo quando il pannello LED è uscito.
+    @State private var scrollOffset: CGFloat = 0
 
-    enum Mix { case mostPlayed, radio, favorites }
+    enum Mix { case mostPlayed, radio, rediscover }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 26) {
-                    header
-                        .padding(.horizontal, 20)
+                    ledHeader
 
                     if let errorMessage {
                         ErrorBanner(message: errorMessage) {
@@ -28,7 +33,7 @@ struct HomeView: View {
                         .padding(.horizontal, 20)
                     }
 
-                    mixSection
+                    mixGrid
                         .padding(.horizontal, 20)
 
                     if isLoading && recent.isEmpty && newest.isEmpty && frequent.isEmpty {
@@ -41,22 +46,17 @@ struct HomeView: View {
                     AlbumShelf(title: "Aggiunti di recente", albums: newest)
                     AlbumShelf(title: "I più ascoltati", albums: frequent)
                 }
-                .padding(.top, 12)
                 .padding(.bottom, 24)
             }
             .deckClearance()
             .scrollIndicators(.hidden)
             .background(Theme.background.ignoresSafeArea())
             .safeAreaInset(edge: .top, spacing: 0) {
-                // Sotto l'ora e la batteria: fondo pieno, poi una sfumatura dove il contenuto sparisce.
+                // Sotto l'ora: trasparente sul pannello LED, fondo pieno quando scorri giù.
                 Color.clear
                     .frame(height: 0)
-                    .background(Theme.background.ignoresSafeArea(edges: .top))
-                    .overlay(alignment: .top) {
-                        LinearGradient(colors: [Theme.background, Theme.background.opacity(0)],
-                                       startPoint: .top, endPoint: .bottom)
-                            .frame(height: 18)
-                    }
+                    .background(Theme.background.opacity(min(max(-scrollOffset / 80, 0), 1))
+                        .ignoresSafeArea(edges: .top))
                     .allowsHitTesting(false)
             }
             .toolbar(.hidden, for: .navigationBar)
@@ -74,29 +74,79 @@ struct HomeView: View {
         }
     }
 
-    // MARK: - Intestazione con saluto
+    // MARK: - Pannello LED in alto: ora, saluto grande, riprendi
 
-    private var header: some View {
-        HStack(alignment: .top, spacing: 12) {
-            VStack(alignment: .leading, spacing: 8) {
+    private var ledHeader: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(alignment: .top) {
                 TimelineView(.everyMinute) { context in
                     Text(Self.clock(context.date))
                         .font(.doto(13, black: true))
                         .tracking(2)
-                        .foregroundStyle(Theme.textSecondary)
+                        .foregroundStyle(Theme.ink.opacity(0.85))
                 }
-                Text(session.greeting ?? " ")
-                    .font(.doto(30, black: true))
-                    .foregroundStyle(Theme.ink)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .animation(.easeOut(duration: 0.3), value: session.greeting)
-                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                HardKey(size: 48, accessibilityLabel: "Impostazioni e profili", action: { showAccount = true }) {
+                    Text(String((session.client?.credentials.username ?? "?").prefix(1)).uppercased())
+                        .font(.doto(19, black: true))
+                }
             }
-            Spacer(minLength: 8)
-            HardKey(accessibilityLabel: "Impostazioni e profilo", action: { showAccount = true }) {
-                Text(String((session.client?.credentials.username ?? "?").prefix(1)).uppercased())
-                    .font(.doto(20, black: true))
+
+            Text(session.greeting ?? " ")
+                .font(.doto(42, black: true))
+                .foregroundStyle(Theme.ink)
+                .shadow(color: .white.opacity(0.45), radius: 12)
+                .shadow(color: .black.opacity(0.4), radius: 0, y: 2)
+                .fixedSize(horizontal: false, vertical: true)
+                .animation(.easeOut(duration: 0.3), value: session.greeting)
+                .accessibilityAddTraits(.isHeader)
+
+            if let song = player.currentSong {
+                Button {
+                    player.showFullPlayer = true
+                } label: {
+                    HStack(spacing: 12) {
+                        ArtworkImage(song: song, size: 160, cornerRadius: 12)
+                            .frame(width: 56, height: 56)
+                            .background(RoundedRectangle(cornerRadius: 12).fill(.black.opacity(0.5)).offset(y: 4))
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(player.isPlaying ? "IN ASCOLTO" : "RIPRENDI DA")
+                                .font(.doto(10, black: true))
+                                .tracking(1.5)
+                                .foregroundStyle(Theme.ink.opacity(0.8))
+                            Text([song.title, song.artist].compactMap { $0 }.joined(separator: " · "))
+                                .font(.doto(16, black: true))
+                                .foregroundStyle(Theme.ink)
+                                .lineLimit(2)
+                                .multilineTextAlignment(.leading)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(PressableStyle())
             }
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 8)
+        .padding(.bottom, 34)
+        .frame(maxWidth: .infinity, minHeight: 250, alignment: .topLeading)
+        .background(alignment: .top) {
+            // Lo stesso pannello a LED del player, con i colori dell'ultimo brano; sfuma nel fondo.
+            LiveBackground(palette: player.palette, bpm: player.effectiveBPM, isPlaying: player.isPlaying,
+                           energy: { player.currentEnergy() })
+                .mask(LinearGradient(stops: [.init(color: .black, location: 0),
+                                             .init(color: .black, location: 0.6),
+                                             .init(color: .clear, location: 1)],
+                                     startPoint: .top, endPoint: .bottom))
+                .padding(.bottom, -40)
+                .ignoresSafeArea(edges: .top)
+                .allowsHitTesting(false)
+        }
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.frame(in: .scrollView).minY
+        } action: { value in
+            scrollOffset = value
         }
     }
 
@@ -109,54 +159,36 @@ struct HomeView: View {
         return "\(weekday) \(formatter.string(from: date))"
     }
 
-    // MARK: - Mix
+    // MARK: - Mix: quattro tasti uguali con il loro LED
 
-    private var mixSection: some View {
+    private var mixGrid: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Mix per te")
-                .font(.doto(18, black: true))
-                .foregroundStyle(Theme.ink)
-            HStack(alignment: .top, spacing: 12) {
-                MixTile(colors: KeyColors(top: Color(hex: 0xFF8A3D), bottom: Color(hex: 0xFF3D6E),
-                                          edge: Color(hex: 0x7B1F45), glow: Color(hex: 0xFF3D6E)),
-                        isLoading: loadingMix == .mostPlayed,
-                        accessibilityLabel: "I tuoi più ascoltati") {
-                    play(.mostPlayed)
-                } content: {
-                    Text("50").font(.doto(40, black: true)).opacity(0.85)
-                    Spacer(minLength: 6)
-                    Text("I tuoi più ascoltati").font(.doto(18, black: true))
-                    Text("Aggiornato ogni giorno").font(.doto(11)).opacity(0.8)
-                }
-                .frame(height: 236)
-
-                VStack(spacing: 12) {
-                    MixTile(colors: nil, isLoading: loadingMix == .radio, accessibilityLabel: "Radio infinita") {
-                        play(.radio)
-                    } content: {
-                        HStack(spacing: 6) {
-                            LED(on: true, color: Color(hex: 0x5EEAD4), size: 6)
-                            Text("LIVE").font(.doto(11, black: true)).foregroundStyle(Color(hex: 0x5EEAD4))
-                        }
-                        Spacer(minLength: 4)
-                        Text("Radio infinita").font(.doto(16, black: true))
-                    }
-                    .frame(height: 112)
-
-                    MixTile(colors: KeyColors(top: Color(hex: 0x3A86FF), bottom: Color(hex: 0x3C2A8C),
-                                              edge: Color(hex: 0x1D1550), glow: Color(hex: 0x3A86FF), ink: Theme.ink),
-                            isLoading: loadingMix == .favorites,
-                            accessibilityLabel: "Dai tuoi artisti preferiti") {
-                        play(.favorites)
-                    } content: {
-                        Text("ARTISTI").font(.doto(11, black: true)).opacity(0.85)
-                        Spacer(minLength: 4)
-                        Text("Dai tuoi artisti preferiti").font(.doto(16, black: true))
-                    }
-                    .frame(height: 112)
-                }
+            Text("MIX")
+                .font(.doto(13, black: true))
+                .tracking(2)
+                .foregroundStyle(Theme.textSecondary)
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                MixKey(title: "PIÙ ASCOLTATI", subtitle: "50 brani · ogni giorno", systemImage: "chart.line.uptrend.xyaxis",
+                       led: Theme.accent, isLoading: loadingMix == .mostPlayed) { play(.mostPlayed) }
+                MixKey(title: "RADIO INFINITA", subtitle: radioSubtitle, systemImage: "infinity",
+                       led: Color(hex: 0x5EEAD4), isLoading: loadingMix == .radio) { play(.radio) }
+                MixKey(title: "RISCOPRI", subtitle: "artisti che non senti da un po'", systemImage: "arrow.counterclockwise",
+                       led: nil, isLoading: loadingMix == .rediscover) { play(.rediscover) }
+                MixKey(title: "PODCAST", subtitle: podcastSubtitle, systemImage: "mic",
+                       led: podcasts.latest.isEmpty ? nil : Theme.accent, isLoading: false) { openPodcasts() }
             }
         }
+    }
+
+    private var radioSubtitle: String {
+        if let artist = player.currentSong?.artist, !(player.currentSong?.isPodcast ?? false) { return "da \(artist)" }
+        return "da chi ascolti di più"
+    }
+
+    private var podcastSubtitle: String {
+        let count = podcasts.latest.count
+        if podcasts.podcasts.isEmpty { return "aggiungine uno" }
+        return count == 0 ? "tutto ascoltato" : (count == 1 ? "1 nuovo episodio" : "\(count) nuovi episodi")
     }
 
     private func play(_ mix: Mix) {
@@ -169,7 +201,7 @@ struct HomeView: View {
                 switch mix {
                 case .mostPlayed: songs = try await Mixes.mostPlayed(client: client)
                 case .radio: songs = try await Mixes.radio(client: client, seedArtistId: player.currentSong?.artistId)
-                case .favorites: songs = try await Mixes.favorites(client: client)
+                case .rediscover: songs = try await Mixes.rediscover(client: client)
                 }
                 guard !songs.isEmpty else { return }
                 player.play(songs)
@@ -213,6 +245,47 @@ struct HomeView: View {
         let forgotten = Array(Set(newest.compactMap(\.artist) + frequentArtists).subtracting(recentArtists))
         let genres = Array(Set((frequent + recent).compactMap(\.genre).filter { !$0.isEmpty }))
         session.greeting = Greetings.pick(frequentArtists: frequentArtists, forgottenArtists: forgotten, genres: genres)
+    }
+}
+
+/// Tasto "mix": tutti della stessa misura, icona e LED in alto, nome in basso.
+struct MixKey: View {
+    let title: String
+    let subtitle: String
+    let systemImage: String
+    let led: Color?
+    let isLoading: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack {
+                    Image(systemName: systemImage)
+                        .font(.system(size: 18, weight: .bold))
+                    Spacer()
+                    LED(on: led != nil, color: led ?? Theme.accent, size: 7)
+                }
+                Spacer(minLength: 6)
+                Text(title)
+                    .font(.doto(14, black: true))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Text(subtitle)
+                    .font(.doto(10))
+                    .foregroundStyle(Theme.textSecondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .overlay {
+                if isLoading { ProgressView().tint(.white) }
+            }
+        }
+        .buttonStyle(HardKeyStyle(kind: .dark, haptic: .medium, cornerRadius: 18))
+        .frame(height: 96)
+        .accessibilityLabel("\(title), \(subtitle)")
     }
 }
 

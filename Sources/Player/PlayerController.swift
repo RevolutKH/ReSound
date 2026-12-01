@@ -846,6 +846,11 @@ final class PlayerController {
             }.value
             guard self.currentMediaId == mediaId, let result else { return }
             let (input, preview) = result
+            // Il video si prepara subito, così è pronto quando guardi la schermata di blocco.
+            if !LockScreenArtwork.isReady(input) {
+                LockScreenArtwork.note("Preparo il video…")
+                Task.detached(priority: .utility) { _ = await LockScreenArtwork.videoURL(for: input) }
+            }
             self.lockArtworkInput = input
             self.lockPreview = preview
             self.lockArtworkObject = nil
@@ -870,7 +875,12 @@ final class PlayerController {
         MPMediaItemAnimatedArtwork(
             artworkID: input.artworkID,
             previewImageRequestHandler: { @Sendable _ in preview },
-            videoAssetFileURLRequestHandler: { @Sendable _ in await LockScreenArtwork.videoURL(for: input) }
+            videoAssetFileURLRequestHandler: { @Sendable _ in
+                LockScreenArtwork.note("iOS ha chiesto il video")
+                let url = await LockScreenArtwork.videoURL(for: input)
+                LockScreenArtwork.note(url == nil ? "iOS ha chiesto il video, ma non è pronto" : "Video consegnato a iOS")
+                return url
+            }
         )
     }
 
@@ -1130,10 +1140,15 @@ final class PlayerController {
         if let image = currentArtwork {
             info[MPMediaItemPropertyArtwork] = Self.makeArtwork(image)
         }
-        if #available(iOS 26.0, *),
-           MPNowPlayingInfoCenter.supportedAnimatedArtworkKeys.contains(MPNowPlayingInfoProperty3x4AnimatedArtwork),
-           let animated = lockAnimatedArtwork() {
-            info[MPNowPlayingInfoProperty3x4AnimatedArtwork] = animated
+        if #available(iOS 26.0, *) {
+            let keys = MPNowPlayingInfoCenter.supportedAnimatedArtworkKeys
+            LockArtworkStatus.shared.supported = keys.contains(MPNowPlayingInfoProperty3x4AnimatedArtwork)
+                ? "sì (a tutto schermo)" : (keys.isEmpty ? "no" : "solo quadrata")
+            if keys.contains(MPNowPlayingInfoProperty3x4AnimatedArtwork), let animated = lockAnimatedArtwork() {
+                info[MPNowPlayingInfoProperty3x4AnimatedArtwork] = animated
+            }
+        } else {
+            LockArtworkStatus.shared.supported = "no (serve iOS 26)"
         }
         infoCenter.nowPlayingInfo = info
     }

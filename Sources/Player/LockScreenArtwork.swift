@@ -2,6 +2,7 @@ import AVFoundation
 import CoreImage
 import MediaPlayer
 import UIKit
+import Observation
 
 /// Copertina animata per la schermata di blocco (iOS 26 e successivi).
 /// L'app crea un breve video 3:4 che si ripete senza stacchi: copertina ferma al centro
@@ -13,8 +14,13 @@ enum LockScreenArtwork {
     static let height = 960
     static let fps: Int32 = 30
     /// Durata del giro completo: tutti i movimenti tornano al punto di partenza.
-    static let loopSeconds: Double = 12
-    private static let version = "v1"
+    static let loopSeconds: Double = 10
+    private static let version = "v2"
+
+    /// Annota cosa succede (si vede in Impostazioni › INFO), per capire se iOS usa la copertina animata.
+    static func note(_ text: String) {
+        Task { @MainActor in LockArtworkStatus.shared.text = text }
+    }
 
     struct Input: @unchecked Sendable {
         let artworkID: String
@@ -78,10 +84,20 @@ enum LockScreenArtwork {
         let url = fileURL(for: input.artworkID)
         if FileManager.default.fileExists(atPath: url.path) { return url }
         return await Task.detached(priority: .userInitiated) {
-            guard render(input, to: url) else { return nil }
+            let start = Date()
+            guard render(input, to: url) else {
+                note("Errore nella creazione del video")
+                return nil
+            }
             prune()
+            note(String(format: "Video pronto (creato in %.1f s)", Date().timeIntervalSince(start)))
             return url
         }.value
+    }
+
+    /// Il video c'è già?
+    static func isReady(_ input: Input) -> Bool {
+        FileManager.default.fileExists(atPath: fileURL(for: input.artworkID).path)
     }
 
     private static func render(_ input: Input, to url: URL) -> Bool {
@@ -157,96 +173,135 @@ enum LockScreenArtwork {
 
     // MARK: Disegno di un fotogramma
 
-    /// Prepara una volta sola gli strati fissi (sfondo sfocato, copertina con bordi sfumati),
-    /// poi disegna ogni fotogramma muovendo sfondo e macchie di colore.
+    /// Stesso stile del player: pannello di LED quadrati con i colori del brano, che si muove a onde,
+    /// e sopra la copertina ferma con angoli arrotondati e ombra.
+    /// Il pannello si calcola a bassa risoluzione (un valore per LED) ed è velocissimo.
     final class FrameRenderer {
-        private let background: CGImage
-        private let cover: CGImage
-        private let colors: [CGColor]
-        private let base = UIColor(red: 0x12 / 255, green: 0x0D / 255, blue: 0x14 / 255, alpha: 1).cgColor
+        private let coverLayer: CGImage
+        private let coverRect: CGRect
+        private let colors: [(Float, Float, Float)]
         private let size = CGSize(width: LockScreenArtwork.width, height: LockScreenArtwork.height)
+        private let columns = 54
+        private let rows = 72
+        private var buffer: [UInt8]
+        private let panel = CGColor(red: 13 / 255, green: 10 / 255, blue: 16 / 255, alpha: 1)
+        private static let off: (Float, Float, Float) = (28, 23, 32)
 
         init?(input: Input) {
             guard let source = input.cover.cgImage else { return nil }
-            let context = CIContext(options: [.workingColorSpace: NSNull()])
-            let image = CIImage(cgImage: source)
-            let extent = image.extent
+            let w = CGFloat(LockScreenArtwork.width), h = CGFloat(LockScreenArtwork.height)
+            let side = w * 0.74
+            let rect = CGRect(x: (w - side) / 2, y: (h - side) / 2 + h * 0.03, width: side, height: side)
+            // Copertina con ombra, preparata una volta sola (l'ombra è la parte lenta).
+            let pad: CGFloat = 60
+            let layerSize = CGSize(width: side + pad * 2, height: side + pad * 2)
+            guard let ctx = CGContext(data: nil, width: Int(layerSize.width), height: Int(layerSize.height),
+                                      bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+            let inner = CGRect(x: pad, y: pad, width: side, height: side)
+            let path = CGPath(roundedRect: inner, cornerWidth: 34, cornerHeight: 34, transform: nil)
+            ctx.saveGState()
+            ctx.setShadow(offset: CGSize(width: 0, height: -18), blur: 40, color: CGColor(gray: 0, alpha: 0.75))
+            ctx.addPath(path)
+            ctx.setFillColor(CGColor(gray: 0, alpha: 1))
+            ctx.fillPath()
+            ctx.restoreGState()
+            ctx.saveGState()
+            ctx.addPath(path)
+            ctx.clip()
+            ctx.interpolationQuality = .high
+            ctx.draw(source, in: inner)
+            ctx.restoreGState()
+            // Filo di luce sul bordo, come i tasti dell'app.
+            ctx.addPath(path)
+            ctx.setStrokeColor(CGColor(gray: 1, alpha: 0.16))
+            ctx.setLineWidth(2)
+            ctx.strokePath()
+            guard let layer = ctx.makeImage() else { return nil }
+            coverLayer = layer
+            coverRect = rect.insetBy(dx: -pad, dy: -pad)
 
-            // Sfondo: copertina molto sfocata, colori un po' più vivi e scura.
-            let blurred = image.clampedToExtent()
-                .applyingGaussianBlur(sigma: Double(max(extent.width, extent.height)) * 0.06)
-                .cropped(to: extent)
-                .applyingFilter("CIColorControls", parameters: [
-                    kCIInputSaturationKey: 1.35, kCIInputBrightnessKey: -0.18, kCIInputContrastKey: 1.05
-                ])
-            guard let background = context.createCGImage(blurred, from: extent) else { return nil }
-
-            // Copertina con i bordi che sfumano nello sfondo.
-            let inset = extent.width * 0.07
-            let maskShape = CIImage(color: .white).cropped(to: extent.insetBy(dx: inset, dy: inset))
-                .composited(over: CIImage(color: .black).cropped(to: extent))
-                .applyingGaussianBlur(sigma: Double(inset) * 0.55)
-                .cropped(to: extent)
-            let feathered = image.applyingFilter("CIBlendWithMask", parameters: [
-                kCIInputBackgroundImageKey: CIImage(color: .clear).cropped(to: extent),
-                kCIInputMaskImageKey: maskShape
-            ])
-            guard let cover = context.createCGImage(feathered, from: extent) else { return nil }
-
-            self.background = background
-            self.cover = cover
-            let palette = input.colors.isEmpty ? [UIColor.orange, .systemPink, .yellow, .purple] : input.colors
-            self.colors = palette.map { $0.cgColor }
+            let palette = input.colors.isEmpty
+                ? [UIColor.orange, .systemPink, .yellow, .purple]
+                : input.colors
+            colors = palette.map { color in
+                var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+                color.getRed(&r, green: &g, blue: &b, alpha: &a)
+                return (Float(r * 255), Float(g * 255), Float(b * 255))
+            }
+            buffer = [UInt8](repeating: 255, count: columns * rows * 4)
         }
 
         /// time in secondi; tutto si ripete ogni `loopSeconds`, senza stacchi.
         func draw(in context: CGContext, time: Double) {
             let w = size.width, h = size.height
-            let phase = 2 * Double.pi * time / LockScreenArtwork.loopSeconds
-
-            context.setFillColor(base)
-            context.fill(CGRect(origin: .zero, size: size))
-
-            // Sfondo sfocato che scorre piano.
-            let scale: CGFloat = 1.35 + 0.05 * CGFloat(sin(phase))
-            let side = max(w, h) * scale
-            let bgRect = CGRect(x: (w - side) / 2 + CGFloat(sin(phase)) * 40,
-                                y: (h - side) / 2 + CGFloat(cos(phase)) * 50,
-                                width: side, height: side)
-            context.interpolationQuality = .medium
-            context.draw(background, in: bgRect)
-
-            // Macchie di colore del brano.
-            context.saveGState()
-            context.setBlendMode(.screen)
-            let paths: [(CGFloat, CGFloat, Double, Double)] = [
-                (0.25, 0.75, 1, 0), (0.78, 0.62, 2, 1.3), (0.30, 0.25, 1, 2.6), (0.72, 0.18, 2, 4.0)
-            ]
-            for (index, path) in paths.enumerated() {
-                let color = colors[index % colors.count]
-                let x = w * path.0 + CGFloat(sin(phase * path.2 + path.3)) * w * 0.18
-                let y = h * path.1 + CGFloat(cos(phase * path.2 + path.3 * 0.7)) * h * 0.12
-                let radius = w * (0.55 + 0.08 * CGFloat(sin(phase + path.3)))
-                let colorsArray = [color.copy(alpha: 0.55) ?? color, color.copy(alpha: 0) ?? color] as CFArray
-                if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colorsArray, locations: [0, 1]) {
-                    context.drawRadialGradient(gradient, startCenter: CGPoint(x: x, y: y), startRadius: 0,
-                                               endCenter: CGPoint(x: x, y: y), endRadius: radius, options: [])
+            let loop = Float(time / LockScreenArtwork.loopSeconds)
+            let tp = loop * 2 * Float.pi
+            let palette = colors.count >= 4 ? Array(colors.prefix(4)) : colors + Array(repeating: colors[0], count: 4 - colors.count)
+            let scale: Float = 1 / 9
+            let off = Self.off
+            buffer.withUnsafeMutableBufferPointer { pixels in
+                for row in 0..<rows {
+                    let y = Float(row) * scale
+                    let waveY = sinf(y * 1.1 - tp)
+                    for column in 0..<columns {
+                        let x = Float(column) * scale
+                        let dx = x - 3, dy = y - 4
+                        let n = sinf(x * 1.3 + tp) + waveY + sinf((x + y) * 0.7 + 2 * tp)
+                            + sinf((dx * dx + dy * dy).squareRoot() * 1.2 - tp)
+                        let v = min(powf((n + 4) / 8, 2.3) * 1.25, 1)
+                        var p = (n * 0.55 + loop * 4).truncatingRemainder(dividingBy: 4)
+                        if p < 0 { p += 4 }
+                        let i = Int(p) % 4
+                        let f = p - Float(Int(p))
+                        let smooth = f * f * (3 - 2 * f)
+                        let a = palette[i], b = palette[(i + 1) % 4]
+                        let index = (row * columns + column) * 4
+                        pixels[index] = UInt8(min(off.0 + (a.0 + (b.0 - a.0) * smooth - off.0) * v, 255))
+                        pixels[index + 1] = UInt8(min(off.1 + (a.1 + (b.1 - a.1) * smooth - off.1) * v, 255))
+                        pixels[index + 2] = UInt8(min(off.2 + (a.2 + (b.2 - a.2) * smooth - off.2) * v, 255))
+                    }
                 }
             }
-            context.restoreGState()
-
-            // Più scuro in alto (orologio) e in basso (comandi), così si leggono bene.
-            let shade = [UIColor.black.withAlphaComponent(0.45).cgColor, UIColor.black.withAlphaComponent(0).cgColor,
-                         UIColor.black.withAlphaComponent(0).cgColor, UIColor.black.withAlphaComponent(0.55).cgColor] as CFArray
-            if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: shade, locations: [0, 0.25, 0.7, 1]) {
+            let ledImage: CGImage? = buffer.withUnsafeMutableBytes { raw in
+                guard let small = CGContext(data: raw.baseAddress, width: columns, height: rows, bitsPerComponent: 8,
+                                            bytesPerRow: columns * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+                return small.makeImage()
+            }
+            context.setFillColor(panel)
+            context.fill(CGRect(origin: .zero, size: size))
+            if let ledImage {
+                context.interpolationQuality = .none
+                context.draw(ledImage, in: CGRect(origin: .zero, size: size))
+            }
+            // Fessure fra i LED.
+            let pitchX = w / CGFloat(columns), pitchY = h / CGFloat(rows)
+            let gap: CGFloat = pitchX * 0.29
+            context.setFillColor(panel)
+            for c in 1...columns {
+                context.fill(CGRect(x: CGFloat(c) * pitchX - gap, y: 0, width: gap, height: h))
+            }
+            for r in 1...rows {
+                context.fill(CGRect(x: 0, y: CGFloat(r) * pitchY - gap, width: w, height: gap))
+            }
+            // Più scuro in alto (orologio) e in basso (comandi).
+            let shade = [CGColor(gray: 0, alpha: 0.55), CGColor(gray: 0, alpha: 0),
+                         CGColor(gray: 0, alpha: 0), CGColor(gray: 0, alpha: 0.6)] as CFArray
+            if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: shade, locations: [0, 0.22, 0.72, 1]) {
                 context.drawLinearGradient(gradient, start: CGPoint(x: 0, y: 0), end: CGPoint(x: 0, y: h), options: [])
             }
-
-            // Copertina ferma al centro, con i bordi sfumati.
-            let coverSide = w * 0.86
-            let coverRect = CGRect(x: (w - coverSide) / 2, y: (h - coverSide) / 2, width: coverSide, height: coverSide)
             context.interpolationQuality = .high
-            context.draw(cover, in: coverRect)
+            context.draw(coverLayer, in: coverRect)
         }
     }
+}
+
+/// Ultima notizia sulla copertina animata (per la riga in Impostazioni).
+@MainActor
+@Observable
+final class LockArtworkStatus {
+    static let shared = LockArtworkStatus()
+    var text = "Non ancora usata"
+    var supported = "?"
 }

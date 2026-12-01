@@ -37,6 +37,18 @@ enum Mixes {
         return result.shuffled()
     }
 
+    /// Riscopri: album che ascoltavi spesso ma di artisti che ultimamente non senti.
+    static func rediscover(client: SubsonicClient) async throws -> [Song] {
+        async let frequentAlbums = client.albumList(type: "frequent", size: 80)
+        async let recentAlbums = client.albumList(type: "recent", size: 40)
+        let (frequent, recent) = try await (frequentAlbums, recentAlbums)
+        let recentArtists = Set(recent.compactMap(\.artistId))
+        var pool = frequent.filter { album in album.artistId.map { !recentArtists.contains($0) } ?? true }
+        if pool.count < 4 { pool = try await client.albumList(type: "random", size: 12) }
+        let picked = await songs(of: Array(pool.shuffled().prefix(10)).map(\.id), client: client)
+        return Array(picked.shuffled().prefix(60))
+    }
+
     private static func songs(of albumIds: [String], client: SubsonicClient) async -> [Song] {
         await withTaskGroup(of: [Song].self) { group in
             for id in albumIds {

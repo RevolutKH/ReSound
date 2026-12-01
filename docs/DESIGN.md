@@ -103,3 +103,15 @@ Concentriamoci. · Caffè e cassa dritta? · Vai di {artista} · Oggi {genere}? 
 - Pannello di LED quadrati fitti (passo 4,5 pt, lato 3,2 pt, fessure scure, LED spenti visibili).
 - Onde di luce con i 4 colori della copertina; velocità = BPM del brano × intensità del momento, che cambia piano (mai a tempo col battito). In basso sfuma nel nero.
 - Colori della copertina: i pixel grigi/neri/bianchi non contano più (prima finivano tutti nel "rosso" e quasi ogni brano aveva gli stessi toni). 18 gruppi di tinta, tinte diverse fra loro; copertine in bianco e nero hanno una tinta "di firma" propria.
+
+## Home nuova (C sopra + A sotto)
+- In alto il pannello LED del player (colori dell'ultimo brano, si muove solo se sta suonando) con ora, tasto profilo, saluto grande e «IN ASCOLTO / RIPRENDI DA» (tocca → player). Sotto l'ora diventa fondo pieno solo quando scorri.
+- MIX: 4 tasti uguali con LED — PIÙ ASCOLTATI · RADIO INFINITA (dall'artista in ascolto) · RISCOPRI (album che ascoltavi, artisti che non senti da un po') · PODCAST (nuovi episodi, porta alla scheda). Poi le file di album.
+
+## Da fare (lista)
+- Gestire le compilation create da Navidrome / Last.fm (playlist smart, "mix" del server) e dare più varietà ai mix della Home.
+- Automix. CarPlay (serve account sviluppatore).
+
+## Schermata di blocco (v2)
+- Stesso stile del player: pannello LED (54×72) a onde con i colori del brano, copertina ferma con angoli arrotondati, ombra e filo di luce. Giro di 10 s senza stacchi.
+- Il video si prepara appena parte il brano (non quando iOS lo chiede). In Impostazioni › INFO: «Copertina animata» (supportata o no) e «Ultimo stato».
