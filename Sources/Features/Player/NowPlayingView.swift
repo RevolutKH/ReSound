@@ -434,7 +434,7 @@ struct BeatLED: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        TimelineView(.animation(paused: !isPlaying || reduceMotion)) { _ in
+        TimelineView(.animation(paused: !isPlaying || !AppSettings.animationsEnabled)) { _ in
             let beat = isPlaying ? pulse() : 0
             Circle()
                 .fill(color)

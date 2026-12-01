@@ -150,7 +150,7 @@ struct MiniPlayerPanel: View {
                     .lineLimit(1)
                 ProgressLEDs(progress: player.progress,
                              accent: player.palette.accent,
-                             isPlaying: player.isPlaying && !reduceMotion,
+                             isPlaying: player.isPlaying && AppSettings.animationsEnabled,
                              pulse: { player.currentPulse() })
                     .padding(.top, 3)
             }

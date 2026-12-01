@@ -54,7 +54,9 @@ struct LiveBackground: View {
     @AppStorage(AppSettings.Keys.animations) private var animationsEnabled = true
 
     var body: some View {
-        let animate = isPlaying && !reduceMotion && animationsEnabled
+        // Lento e morbido: segue solo l'interruttore "Animazioni" dell'app,
+        // non "Riduci movimento" di iOS (che altrimenti lo fermava del tutto).
+        let animate = isPlaying && animationsEnabled
         let colors = palette.colors.map { LEDField.rgb($0) }
         TimelineView(.animation(minimumInterval: 1.0 / 40, paused: !animate)) { timeline in
             let time = timeline.date.timeIntervalSinceReferenceDate
@@ -125,11 +127,11 @@ final class LEDField {
             rows = rws
             buffer = [UInt8](repeating: 255, count: cols * rws * 4)
         }
-        let t = Float(time * 0.5)
-        let boost = Float(0.75 + 0.5 * level)
+        let t = Float(time * 0.7)
+        let boost = Float(0.6 + 0.7 * level)
         let palette = colors.count >= 4 ? Array(colors.prefix(4)) : colors + Array(repeating: colors[0], count: 4 - colors.count)
-        // Un'unità di "onda" ogni 12 LED circa.
-        let scale: Float = 1 / 12
+        // Un'unità di "onda" ogni 9 LED circa: onde più piccole, il movimento si vede meglio.
+        let scale: Float = 1 / 9
         buffer.withUnsafeMutableBufferPointer { pixels in
             for row in 0..<rws {
                 let y = Float(row) * scale
@@ -139,7 +141,8 @@ final class LEDField {
                     let dx = x - 3, dy = y - 5
                     let n = sinf(x * 1.3 + t) + waveY + sinf((x + y) * 0.7 + t * 0.6)
                         + sinf((dx * dx + dy * dy).squareRoot() * 1.2 - t)
-                    var v = powf((n + 4) / 8, 1.7) * boost
+                    // Più contrasto fra zone accese e spente, così le onde si leggono anche con colori simili.
+                    var v = powf((n + 4) / 8, 2.3) * boost * 1.3
                     v = min(v * 1.15, 1)
                     // Colore: scorre lungo le 4 tinte della copertina.
                     var p = (n * 0.55 + t * 0.2).truncatingRemainder(dividingBy: 4)
