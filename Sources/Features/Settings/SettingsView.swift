@@ -13,8 +13,6 @@ struct SettingsView: View {
     @AppStorage(AppSettings.Keys.cellularQuality) private var cellularQuality = StreamQuality.original.rawValue
 
     @State private var bufferSize: Int64 = 0
-    @State private var offsetMs = 0
-    @State private var outputName = ""
     @State private var confirmLogout = false
     @State private var showAddProfile = false
     @State private var switching = false
@@ -96,7 +94,7 @@ struct SettingsView: View {
 
                 section("INTERFACCIA") {
                     ledToggle("Vibrazioni dei tasti", isOn: $hapticsEnabled)
-                    ledToggle("Animazioni a tempo", isOn: $animationsEnabled)
+                    ledToggle("Sfondi animati", isOn: $animationsEnabled)
                 }
 
                 section("INFO") {
@@ -116,8 +114,6 @@ struct SettingsView: View {
         .background(Theme.background.ignoresSafeArea())
         .task { bufferSize = await TrackCache.shared.totalSize() }
         .onAppear {
-            offsetMs = player.beatOffsetMilliseconds
-            outputName = player.audioOutputName
         }
         .sheet(isPresented: $showAddProfile) {
             LoginView(onAdded: { showAddProfile = false })
@@ -276,11 +272,6 @@ struct SettingsView: View {
         .frame(maxWidth: .infinity)
     }
 
-    private func changeOffset(_ delta: Int) {
-        offsetMs = min(max(offsetMs + delta, -600), 600)
-        player.setBeatOffset(milliseconds: offsetMs)
-    }
-
     private var serverName: String {
         guard let info = session.serverInfo else { return "non raggiungibile" }
         let name = (info.type ?? "subsonic").capitalized
@@ -295,19 +286,3 @@ struct SettingsView: View {
     }
 }
 
-/// Luce grande che lampeggia sul battito: serve per regolare la sincronia a occhio.
-struct BeatLamp: View {
-    @Environment(PlayerController.self) private var player
-
-    var body: some View {
-        TimelineView(.animation(paused: !player.isPlaying)) { _ in
-            let beat = player.isPlaying ? player.currentPulse() : 0
-            Circle()
-                .fill(player.palette.accent)
-                .frame(width: 34, height: 34)
-                .opacity(0.2 + 0.8 * beat)
-                .shadow(color: player.palette.accent, radius: 4 + 14 * beat)
-        }
-        .accessibilityHidden(true)
-    }
-}

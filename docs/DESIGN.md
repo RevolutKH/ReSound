@@ -132,3 +132,10 @@ Concentriamoci. · Caffè e cassa dritta? · Vai di {artista} · Oggi {genere}? 
 - Aperture a tendina: lo sfondo LED parte 0,5 s dopo (a tendina arrivata), pannello della Home fermo anche con le Impostazioni aperte, piastrella delle fessure creata una sola volta.
 - RIPRODUCI NUOVE PUNTATE: tasto PODCAST della Home (tra i MIX) e tasto ▶ TUTTI accanto a NUOVI EPISODI. Coda = puntate a metà + nuove (quelle mostrate), dalla meno recente alla più recente. Se non ce ne sono, il tasto della Home apre la scheda.
 - Tasto INFO del player podcast: icona pixel art "foglio con righe" (note della puntata), senza scritta.
+
+## Versione 1.0 (revisione generale)
+- Avvisi del compilatore: zero. Tolto il codice inutilizzato (vecchia sincronia del battito, segnaposto, mix preferiti, vecchi riquadri).
+- Memoria delle copertine limitata a ~120 MB; alla chiusura/cambio profilo nessun lavoro resta appeso.
+- Video della schermata di blocco creato solo se iOS lo chiede (niente consumo inutile).
+- Home: un intoppo di rete si riprova da solo; l'avviso compare solo se la Home è vuota.
+- Interruttore «Sfondi animati» (prima «Animazioni a tempo»).

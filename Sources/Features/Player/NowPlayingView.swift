@@ -6,7 +6,6 @@ struct NowPlayingView: View {
     @Environment(PlayerController.self) private var player
     @Environment(AppSession.self) private var session
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var volume = VolumeController()
     @State private var volumeOpen = false
@@ -456,7 +455,6 @@ struct BeatLED: View {
     var isPlaying: Bool
     var color: Color
     var pulse: () -> Double
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         TimelineView(.animation(paused: !isPlaying || !AppSettings.animationsEnabled)) { _ in
@@ -640,22 +638,6 @@ struct AirPlayPicker: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: AVRoutePickerView, context: Context) {}
-}
-
-struct LyricsPlaceholderView: View {
-    var body: some View {
-        VStack(spacing: 14) {
-            PixelIcon(rects: PixelArt.lyrics, size: 40)
-            Text("TESTI IN ARRIVO")
-                .font(.doto(18, black: true))
-            Text("I testi sincronizzati arrivano con la Fase 3.")
-                .font(.doto(14))
-                .foregroundStyle(Theme.textSecondary)
-        }
-        .foregroundStyle(Theme.ink)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Theme.background.ignoresSafeArea())
-    }
 }
 
 /// Elenco delle playlist per aggiungere il brano in ascolto.

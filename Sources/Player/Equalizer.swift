@@ -85,7 +85,7 @@ enum Equalizer {
             parameters.audioTapProcessor = tap
             let mix = AVMutableAudioMix()
             mix.inputParameters = [parameters]
-            await MainActor.run { item.audioMix = mix }
+            item.audioMix = mix
         }
     }
 

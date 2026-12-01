@@ -92,24 +92,3 @@ struct MainTabView: View {
     }
 }
 
-/// Segnaposto per le sezioni non ancora pronte.
-struct ComingSoonView: View {
-    let title: String
-    let text: String
-
-    var body: some View {
-        NavigationStack {
-            VStack(spacing: 14) {
-                LED(on: true, size: 10)
-                Text(text)
-                    .font(.doto(16, black: true))
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(Theme.textSecondary)
-            }
-            .padding(30)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Theme.background.ignoresSafeArea())
-            .navigationTitle(title)
-        }
-    }
-}

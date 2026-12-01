@@ -24,19 +24,6 @@ enum Mixes {
         return try await client.randomSongs(size: 60)
     }
 
-    /// Dai tuoi artisti preferiti: brani preferiti + i più famosi degli artisti preferiti.
-    static func favorites(client: SubsonicClient) async throws -> [Song] {
-        let starred = try await client.starred()
-        var result = starred.song ?? []
-        for artist in (starred.artist ?? []).shuffled().prefix(6) {
-            result += (try? await client.topSongs(artist: artist.name, count: 8)) ?? []
-        }
-        var seen = Set<String>()
-        result = result.filter { seen.insert($0.id).inserted }
-        if result.isEmpty { result = try await client.randomSongs(size: 50) }
-        return result.shuffled()
-    }
-
     /// Riscopri: album che ascoltavi spesso ma di artisti che ultimamente non senti.
     static func rediscover(client: SubsonicClient) async throws -> [Song] {
         async let frequentAlbums = client.albumList(type: "frequent", size: 80)

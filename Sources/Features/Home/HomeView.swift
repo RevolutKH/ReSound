@@ -244,7 +244,7 @@ struct HomeView: View {
 
     // MARK: - Dati
 
-    private func load() async {
+    private func load(retry: Bool = true) async {
         guard let client = session.client else { return }
         isLoading = true
         errorMessage = nil
@@ -260,9 +260,19 @@ struct HomeView: View {
             }
             pickGreetingIfNeeded()
         } catch {
-            errorMessage = error.localizedDescription
             if session.greeting == nil {
                 session.greeting = Greetings.pick(frequentArtists: [], forgottenArtists: [], genres: [])
+            }
+            // Un intoppo di rete (es. mentre scarica i brani in anticipo): si riprova da soli una volta.
+            if retry {
+                isLoading = false
+                try? await Task.sleep(for: .seconds(4))
+                await load(retry: false)
+                return
+            }
+            // L'avviso compare solo se la Home è vuota: se ci sono già album, non serve allarmare.
+            if recent.isEmpty && newest.isEmpty && frequent.isEmpty {
+                errorMessage = error.localizedDescription
             }
         }
         isLoading = false
@@ -316,30 +326,6 @@ struct MixKey: View {
         .buttonStyle(HardKeyStyle(kind: .dark, haptic: .medium, cornerRadius: 18))
         .frame(height: 96)
         .accessibilityLabel("\(title), \(subtitle)")
-    }
-}
-
-/// Riquadro "mix": è un tasto grande, si preme come gli altri.
-struct MixTile<Content: View>: View {
-    let colors: KeyColors?
-    let isLoading: Bool
-    let accessibilityLabel: String
-    let action: () -> Void
-    @ViewBuilder let content: () -> Content
-
-    var body: some View {
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: 4) {
-                content()
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .padding(16)
-            .overlay {
-                if isLoading { ProgressView().tint(colors == nil ? .white : .black) }
-            }
-        }
-        .buttonStyle(HardKeyStyle(kind: colors.map { HardKeyStyle.Kind.hot($0) } ?? HardKeyStyle.Kind.dark, haptic: .medium, cornerRadius: 24))
-        .accessibilityLabel(accessibilityLabel)
     }
 }
 

@@ -1,23 +1,6 @@
 import SwiftUI
 import QuartzCore
 
-/// Il "battito": dato il tempo e i BPM, restituisce un valore che salta a 1 sul colpo
-/// e scende piano fino al colpo successivo.
-enum BeatClock {
-    static func pulse(at time: TimeInterval, bpm: Double) -> Double {
-        guard bpm > 0 else { return 0 }
-        let beat = 60 / bpm
-        let phase = time.truncatingRemainder(dividingBy: beat) / beat
-        return exp(-phase * 5)
-    }
-
-    /// BPM da usare: quello del file se c'è, altrimenti un passo medio.
-    static func effectiveBPM(_ bpm: Int?) -> Double {
-        if let bpm, bpm > 30 { return Double(bpm) }
-        return 96
-    }
-}
-
 /// Orologio interno dello sfondo: avanza più o meno veloce, ma senza mai saltare.
 /// La velocità cambia piano (qualche secondo), così il movimento resta sempre fluido.
 final class BackgroundClock {

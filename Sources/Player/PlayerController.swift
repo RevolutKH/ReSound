@@ -108,7 +108,6 @@ final class PlayerController {
     @ObservationIgnored private var resumeAfterInterruption = false
     @ObservationIgnored private var paletteIsEnergetic = false
     /// Ritardo da compensare tra suono e luci, per l'uscita audio attuale (in secondi).
-    @ObservationIgnored private var beatOffset: Double = 0
     /// Preset tra cui si passa con avanti/indietro quando è accesa la radio.
     @ObservationIgnored private var radioPresets: [RadioStation] = []
     @ObservationIgnored private let titleReader = StreamTitleReader()
@@ -151,30 +150,6 @@ final class PlayerController {
             self.streamTitle = clean ?? self.streamTitle
             self.updateNowPlaying()
         }
-        refreshBeatOffset()
-    }
-
-    // MARK: - Sincronia del battito (per ogni uscita audio)
-
-    /// Nome dell'uscita audio attuale (altoparlante, AirPods, autoradio…).
-    var audioOutputName: String {
-        AVAudioSession.sharedInstance().currentRoute.outputs.first?.portName ?? "iPhone"
-    }
-
-    private func offsetKey(for output: String) -> String { "settings.beatOffset." + output }
-
-    /// Correzione in millisecondi salvata per l'uscita audio attuale.
-    var beatOffsetMilliseconds: Int {
-        UserDefaults.standard.integer(forKey: offsetKey(for: audioOutputName))
-    }
-
-    func setBeatOffset(milliseconds: Int) {
-        UserDefaults.standard.set(milliseconds, forKey: offsetKey(for: audioOutputName))
-        refreshBeatOffset()
-    }
-
-    private func refreshBeatOffset() {
-        beatOffset = Double(beatOffsetMilliseconds) / 1000
     }
 
     // MARK: - Comandi principali
@@ -387,6 +362,14 @@ final class PlayerController {
         showFullPlayer = false
         radioStart?.cancel()
         titlePoll?.cancel()
+        // Niente lavori rimasti appesi dal brano precedente (cambio profilo, uscita).
+        queueSaveTask?.cancel()
+        resumeObservation = nil
+        isSeeking = false
+        lockArtworkInput = nil
+        lockPreview = nil
+        lockArtworkObject = nil
+        lockArtworkSongId = nil
         station = nil
         streamTitle = nil
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
@@ -875,11 +858,8 @@ final class PlayerController {
             }.value
             guard self.currentMediaId == mediaId, let result else { return }
             let (input, preview) = result
-            // Il video si prepara subito, così è pronto quando guardi la schermata di blocco.
-            if !LockScreenArtwork.isReady(input) {
-                LockScreenArtwork.note("Preparo il video…")
-                Task.detached(priority: .background) { _ = await LockScreenArtwork.videoURL(for: input) }
-            }
+            // Il video si crea solo se iOS lo chiede: con tante ore di ascolto al giorno,
+            // prepararlo per ogni album consumerebbe batteria per niente.
             self.lockArtworkInput = input
             self.lockPreview = preview
             self.lockArtworkObject = nil
@@ -980,7 +960,7 @@ final class PlayerController {
     func currentPulse(now: Double = Date().timeIntervalSinceReferenceDate) -> Double {
         guard isPlaying, AppSettings.animationsEnabled else { return 0 }
         if let analysis = trackAnalysis, analysis.songId == currentSong?.id {
-            return analysis.pulse(at: playbackTime() + beatOffset)
+            return analysis.pulse(at: playbackTime())
         }
         // Analisi non ancora pronta: tutto fermo, niente colpi finti.
         return 0
@@ -990,7 +970,7 @@ final class PlayerController {
     func currentEnergy() -> Double {
         guard isPlaying, AppSettings.animationsEnabled,
               let analysis = trackAnalysis, analysis.songId == currentSong?.id else { return 0.35 }
-        return analysis.energy(at: playbackTime() + beatOffset)
+        return analysis.energy(at: playbackTime())
     }
 
     // MARK: - Osservatori
@@ -1049,8 +1029,6 @@ final class PlayerController {
                                          object: nil, queue: .main) { @Sendable [weak self] note in
             let reasonValue = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
             MainActor.assumeIsolated {
-                // Cambia l'uscita audio: si usa la correzione salvata per quella.
-                self?.refreshBeatOffset()
                 // Cuffie scollegate: metti in pausa (come Apple Music)
                 if let reasonValue,
                    AVAudioSession.RouteChangeReason(rawValue: reasonValue) == .oldDeviceUnavailable {

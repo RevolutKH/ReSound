@@ -65,7 +65,6 @@ struct MiniPlayerPanel: View {
     /// Con la radio accesa, il tocco porta alla scheda Radio (è il suo "player").
     var openRadio: () -> Void = {}
     @Environment(PlayerController.self) private var player
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var dragOffset: CGFloat = 0
     @State private var swipeCount = 0

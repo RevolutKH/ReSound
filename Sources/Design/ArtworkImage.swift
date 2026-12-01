@@ -15,7 +15,9 @@ actor ArtworkCache {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         folder = caches.appendingPathComponent("Artwork", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        memory.countLimit = 400
+        memory.countLimit = 300
+        // Al massimo ~120 MB di copertine in memoria (iOS libera da solo le più vecchie).
+        memory.totalCostLimit = 120 * 1024 * 1024
     }
 
     func cached(key: String) -> UIImage? {
@@ -43,7 +45,10 @@ actor ArtworkCache {
         inFlight[key] = task
         let image = await task.value
         inFlight[key] = nil
-        if let image { memory.setObject(image, forKey: key as NSString) }
+        if let image {
+            let cost = Int(image.size.width * image.scale * image.size.height * image.scale * 4)
+            memory.setObject(image, forKey: key as NSString, cost: cost)
+        }
         return image
     }
 

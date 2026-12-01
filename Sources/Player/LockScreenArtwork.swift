@@ -259,7 +259,6 @@ enum LockScreenArtwork {
 
         /// time in secondi; tutto si ripete ogni `loopSeconds`, senza stacchi.
         func draw(in context: CGContext, time: Double) {
-            let w = size.width, h = size.height
             let loop = Float(time / LockScreenArtwork.loopSeconds)
             let tp = loop * 2 * Float.pi
             let palette = colors.count >= 4 ? Array(colors.prefix(4)) : colors + Array(repeating: colors[0], count: 4 - colors.count)
