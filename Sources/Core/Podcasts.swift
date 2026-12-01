@@ -316,6 +316,20 @@ final class PodcastStore {
         episodes[podcast.id] ?? []
     }
 
+    /// "Riproduci nuovi": le puntate in corso e quelle nuove (le stesse che vedi nella scheda),
+    /// dalla meno recente alla più recente.
+    var newForPlayback: [PodcastEpisode] {
+        var seen = Set<String>()
+        return (inProgress + latest)
+            .filter { seen.insert($0.id).inserted }
+            .sorted { ($0.date ?? .distantPast) < ($1.date ?? .distantPast) }
+    }
+
+    /// Le stesse puntate pronte per la coda del lettore.
+    var newForPlaybackSongs: [Song] {
+        newForPlayback.map { Song(episode: $0, podcast: podcast(for: $0)) }
+    }
+
     /// La puntata corrispondente a un "brano" in coda (per la schermata INFO).
     func episode(forSongId songId: String) -> PodcastEpisode? {
         for list in episodes.values {

@@ -71,15 +71,16 @@ struct GlyphView: View {
 // MARK: - Icone in pixel art, griglia 12×12
 
 enum PixelArt {
-    /// "i" di informazioni dentro un cerchio, a pixel.
+    /// Note della puntata: un foglio con l'angolo piegato e le righe di testo, a pixel.
     static let info: [CGRect] = [
-        .init(x: 4, y: 1, width: 4, height: 1),
-        .init(x: 2, y: 2, width: 2, height: 1), .init(x: 8, y: 2, width: 2, height: 1),
-        .init(x: 1, y: 3, width: 1, height: 6), .init(x: 10, y: 3, width: 1, height: 6),
-        .init(x: 2, y: 9, width: 2, height: 1), .init(x: 8, y: 9, width: 2, height: 1),
-        .init(x: 4, y: 10, width: 4, height: 1),
-        .init(x: 5, y: 3, width: 2, height: 2),
-        .init(x: 5, y: 6, width: 2, height: 3)
+        .init(x: 2, y: 1, width: 5, height: 1),                                          // bordo alto
+        .init(x: 2, y: 2, width: 1, height: 9),                                          // lato sinistro
+        .init(x: 2, y: 10, width: 8, height: 1),                                         // bordo basso
+        .init(x: 9, y: 4, width: 1, height: 6),                                          // lato destro
+        .init(x: 7, y: 1, width: 1, height: 1), .init(x: 8, y: 2, width: 1, height: 1),  // piega
+        .init(x: 6, y: 2, width: 1, height: 2), .init(x: 6, y: 3, width: 3, height: 1),  // angolo
+        .init(x: 4, y: 5, width: 4, height: 1), .init(x: 4, y: 7, width: 4, height: 1), // righe
+        .init(x: 4, y: 9, width: 2, height: 0.01)
     ]
     static let lyrics: [CGRect] = [
         .init(x: 2, y: 1, width: 8, height: 1), .init(x: 1, y: 2, width: 1, height: 6),

@@ -3,6 +3,7 @@ import SwiftUI
 /// Scheda Podcast: i podcast che segui e gli ultimi episodi usciti.
 struct PodcastsView: View {
     @Environment(PodcastStore.self) private var store
+    @Environment(PlayerController.self) private var player
     @Environment(AppSession.self) private var session
     @State private var showSearch = false
     @State private var path: [Podcast] = []
@@ -113,7 +114,27 @@ struct PodcastsView: View {
 
     private var latestSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            sectionTitle("NUOVI EPISODI")
+            HStack {
+                sectionTitle("NUOVI EPISODI")
+                Spacer()
+                if !store.newForPlayback.isEmpty {
+                    // Tutte le puntate nuove (e quelle a metà), dalla meno recente alla più recente.
+                    Button {
+                        player.play(store.newForPlaybackSongs)
+                        player.showFullPlayer = true
+                    } label: {
+                        HStack(spacing: 6) {
+                            GlyphView(glyph: .play, size: 11)
+                            Text("TUTTI").font(.doto(11, black: true))
+                        }
+                        .padding(.horizontal, 12)
+                    }
+                    .buttonStyle(HardKeyStyle(kind: .hot(.standard), haptic: .heavy, cornerRadius: 12))
+                    .frame(height: 36)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .accessibilityLabel("Riproduci tutte le nuove puntate, dalla meno recente")
+                }
+            }
             let list = store.latest
             if list.isEmpty {
                 Text("Hai ascoltato tutto. Le nuove puntate compariranno qui.")

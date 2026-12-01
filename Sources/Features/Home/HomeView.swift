@@ -196,7 +196,16 @@ struct HomeView: View {
                 MixKey(title: "RISCOPRI", subtitle: "artisti che non senti da un po'", systemImage: "arrow.counterclockwise",
                        led: nil, isLoading: loadingMix == .rediscover) { play(.rediscover) }
                 MixKey(title: "PODCAST", subtitle: podcastSubtitle, systemImage: "mic",
-                       led: podcasts.latest.isEmpty ? nil : Theme.accent, isLoading: false) { openPodcasts() }
+                       led: podcasts.newForPlayback.isEmpty ? nil : Theme.accent, isLoading: false) {
+                    // Fa partire le nuove puntate, dalla meno recente; se non ce ne sono, apre la scheda.
+                    let songs = podcasts.newForPlaybackSongs
+                    if songs.isEmpty {
+                        openPodcasts()
+                    } else {
+                        player.play(songs)
+                        player.showFullPlayer = true
+                    }
+                }
             }
         }
     }
@@ -207,9 +216,9 @@ struct HomeView: View {
     }
 
     private var podcastSubtitle: String {
-        let count = podcasts.latest.count
+        let count = podcasts.newForPlayback.count
         if podcasts.podcasts.isEmpty { return "aggiungine uno" }
-        return count == 0 ? "tutto ascoltato" : (count == 1 ? "1 nuovo episodio" : "\(count) nuovi episodi")
+        return count == 0 ? "tutto ascoltato" : (count == 1 ? "riproduci 1 puntata" : "riproduci \(count) puntate")
     }
 
     private func play(_ mix: Mix) {

@@ -130,3 +130,5 @@ Concentriamoci. · Caffè e cassa dritta? · Vai di {artista} · Oggi {genere}? 
 - Il display del player è una vista a parte: il tempo che scorre non ridisegna più tutto il player. Copertine oltre 1000 px rimpicciolite prima di mostrarle.
 - Player podcast: il tasto TESTI diventa INFO — puntata (descrizione completa con link toccabili, data, durata, stagione/puntata, esplicito, quanto ascoltato), PAGINA PUNTATA / SITO PODCAST, e il podcast (descrizione, categorie, lingua, diritti, numero di puntate). Tutto dal feed RSS, nessuna ricerca.
 - Aperture a tendina: lo sfondo LED parte 0,5 s dopo (a tendina arrivata), pannello della Home fermo anche con le Impostazioni aperte, piastrella delle fessure creata una sola volta.
+- RIPRODUCI NUOVE PUNTATE: tasto PODCAST della Home (tra i MIX) e tasto ▶ TUTTI accanto a NUOVI EPISODI. Coda = puntate a metà + nuove (quelle mostrate), dalla meno recente alla più recente. Se non ce ne sono, il tasto della Home apre la scheda.
+- Tasto INFO del player podcast: icona pixel art "foglio con righe" (note della puntata), senza scritta.
