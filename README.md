@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/RevolutKH/ReSound/actions/workflows/build.yml"><img src="https://github.com/RevolutKH/ReSound/actions/workflows/build.yml/badge.svg" alt="Build"></a>
-  <img src="https://img.shields.io/badge/versione-1.0-FF7A3D" alt="Versione 1.0">
+  <img src="https://img.shields.io/badge/versione-1.1-FF7A3D" alt="Versione 1.1">
   <img src="https://img.shields.io/badge/iOS-17%2B-4ADE80" alt="iOS 17+">
   <img src="https://img.shields.io/badge/SwiftUI-Swift%205-F05138" alt="SwiftUI">
   <img src="https://img.shields.io/badge/server-Navidrome-0D0A10" alt="Navidrome">
@@ -46,11 +46,13 @@ Ha un design tutto suo, chiamato «hardware vivo»: tasti che sembrano fisici e 
 ### 🏠 Home
 - Pannello a LED con i colori dell'ultimo brano, l'ora e un **saluto diverso a ogni apertura**.
 - **Riprendi da** / **In ascolto**: il brano corrente sempre a portata di mano.
-- **Mix**: *Più ascoltati*, *Radio infinita* (brani simili all'artista che stai ascoltando), *Riscopri* (artisti che non senti da un po'), *Podcast* (fa partire le puntate nuove).
+- **Mix del momento**: la Home cambia con l'ora. Al mattino *Sveglia* (brani carichi), il pomeriggio *Mai sentiti* (brani tuoi mai ascoltati), la sera *Tranquillo*, la notte *Notturno*.
+- **Mix**: *Più ascoltati*, *Radio infinita* (brani simili all'artista che stai ascoltando), *Riscopri* (artisti che non senti da un po'), *Podcast* (fa partire le puntate nuove). L'ordine cambia col momento della giornata.
 - File di album: ascoltati di recente, aggiunti di recente, più ascoltati.
 
 ### ▶️ Player
-- **Sfondo a LED** che si muove a onde con i colori della copertina, più veloce nei brani energici.
+- **Si apre dal mini-player**: il player cresce dalla copertina e ci rientra quando lo trascini giù.
+- **Sfondo a LED** che si muove a onde con i colori della copertina, più veloce nei brani energici. Lo disegna la scheda grafica.
 - **Display** con tempo, tacche, forma d'onda mentre trascini, BPM del brano e qualità del file (es. «FLAC 16·44.1»).
 - **Volume a rotella**: il tasto si allunga e diventa una rotella; tienilo premuto per lasciarla aperta.
 - **Testi sincronizzati**: la riga in corso si accende, tocca una riga per saltare lì.
@@ -81,7 +83,7 @@ Ha un design tutto suo, chiamato «hardware vivo»: tasti che sembrano fisici e 
 
 Re:Sound segue poche regole, sempre le stesse:
 
-- **Tasti fisici**, tutti della stessa misura, con vibrazione. La gerarchia la dà il colore, non la grandezza: solo l'azione principale (Play) è colorata.
+- **Tasti fisici**, tutti della stessa misura, con vibrazioni a livelli (colpo pieno, click, tacche, fine corsa) e un riflesso che segue l'inclinazione del telefono. La gerarchia la dà il colore, non la grandezza: solo l'azione principale (Play) è colorata.
 - **Un solo font**, a puntini ([Doto](https://fonts.google.com/specimen/Doto)), e **icone in pixel art**.
 - **LED** per gli stati:
 

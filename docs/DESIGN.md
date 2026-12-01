@@ -139,3 +139,12 @@ Concentriamoci. · Caffè e cassa dritta? · Vai di {artista} · Oggi {genere}? 
 - Video della schermata di blocco creato solo se iOS lo chiede (niente consumo inutile).
 - Home: un intoppo di rete si riprova da solo; l'avviso compare solo se la Home è vuota.
 - Interruttore «Sfondi animati» (prima «Animazioni a tempo»).
+
+
+## Versione 1.1 — fluidità e tatto (dicembre 2026)
+- **Sfondo LED su GPU**: `LEDShader.metal` (`ledField`) calcola per ogni pixel a quale LED appartiene (13 px di passo, 9 di luce a 3x) e ne colora la luce con le stesse onde di prima. La CPU passa solo tempo, intensità e 4 colori. Il workflow scarica il compilatore Metal (Xcode 26+ non lo include più).
+- **Zoom dal mini-player**: `matchedTransitionSource` sulla copertina del mini-player e `navigationTransition(.zoom)` sul player (iOS 18+). La chiusura col dito la gestisce iOS; è bloccata mentre si usa la rotella del volume o si scorre il brano. Su iOS 17 resta la tendina con il trascinamento fatto a mano.
+- **Vibrazioni a livelli** (`Haptics`): heavy+rigid per play, heavy per avanti/indietro e gesti, rigid pieno per i tasti, tick rigid 0.8 per ogni tacca, detent ogni 5, doppio colpo a fine corsa, notifiche per successo/errore. Generatori tenuti pronti per non avere ritardi.
+- **Riflessi al movimento** (`TiltSensor`, `KeySheen`): giroscopio a 30 Hz solo con app aperta e opzione attiva; la posizione di riposo si adatta, conta solo il movimento. Il riflesso dei tasti è un livello a parte (non ridisegna l'ombra); sul pannello LED è nello shader.
+- **Home per momento** (`DayMoment`): mattina 5–12, pomeriggio 12–18, sera 18–23, notte. Mix del momento in cima (filtri su BPM, generi o brani mai ascoltati, su 1000 brani a caso; se non bastano si completa a caso), tasti e scaffali riordinati.
+- **Accessibilità (da decidere)**: tavole sul canvas con tre modi per distinguere i LED senza colore, testo che segue la dimensione di iOS, stati dei LED letti da VoiceOver.

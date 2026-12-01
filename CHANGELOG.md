@@ -1,5 +1,12 @@
 # Novità
 
+## 1.1 — dicembre 2026
+- **Più fluida**: lo sfondo a LED ora lo disegna tutto la scheda grafica, con gli stessi LED quadrati di prima.
+- **Il player nasce dal mini-player**: si apre crescendo dalla copertina e, trascinandolo giù, rimpicciolisce sotto il dito e ci rientra (iOS 18+).
+- **Vibrazioni più forti e a livelli**: play con rimbalzo, gesti decisi, una vibrazione per ogni tacca di barra e volume, scatto pieno ogni 5 tacche, doppio colpo a fine corsa.
+- **Riflessi al movimento**: la luce scivola su tasti e pannello LED quando inclini il telefono (disattivabile in Impostazioni › Interfaccia).
+- **Home secondo il momento della giornata**: in cima un mix pensato per l'ora (Sveglia, Mai sentiti, Tranquillo, Notturno) e i tasti riordinati.
+
 ## 1.0 — dicembre 2026
 Prima versione completa.
 
