@@ -10,6 +10,11 @@ struct Podcast: Codable, Identifiable, Hashable {
     var author: String?
     var artworkURL: URL?
     var summary: String?
+    // Dati in più dal feed (possono mancare)
+    var website: URL?
+    var language: String?
+    var categories: [String]?
+    var copyright: String?
 
     static func == (lhs: Podcast, rhs: Podcast) -> Bool { lhs.id == rhs.id }
     func hash(into hasher: inout Hasher) { hasher.combine(id) }
@@ -23,6 +28,12 @@ struct PodcastEpisode: Codable, Identifiable, Hashable {
     var duration: Int?
     var audioURL: URL
     var artworkURL: URL?
+    // Dati in più dal feed (possono mancare)
+    var summary: String?
+    var link: URL?
+    var season: Int?
+    var number: Int?
+    var explicit: Bool?
 
     /// Identificativo nella coda del lettore.
     var songId: String { "pod-" + id }
@@ -52,6 +63,10 @@ final class PodcastFeedParser: NSObject, XMLParserDelegate {
     private var channelAuthor = ""
     private var channelImage: URL?
     private var channelSummary = ""
+    private var channelLink = ""
+    private var channelLanguage = ""
+    private var channelCopyright = ""
+    private var channelCategories: [String] = []
 
     private var itemTitle = ""
     private var itemGuid = ""
@@ -59,6 +74,13 @@ final class PodcastFeedParser: NSObject, XMLParserDelegate {
     private var itemDuration = ""
     private var itemAudio: URL?
     private var itemImage: URL?
+    private var itemDescription = ""
+    private var itemSummary = ""
+    private var itemContent = ""
+    private var itemLink = ""
+    private var itemSeason = ""
+    private var itemNumber = ""
+    private var itemExplicit = ""
 
     init(feedURL: URL) {
         self.feedURL = feedURL
@@ -84,8 +106,12 @@ final class PodcastFeedParser: NSObject, XMLParserDelegate {
             inItem = true
             itemTitle = ""; itemGuid = ""; itemDate = ""; itemDuration = ""
             itemAudio = nil; itemImage = nil
+            itemDescription = ""; itemSummary = ""; itemContent = ""; itemLink = ""
+            itemSeason = ""; itemNumber = ""; itemExplicit = ""
         case "enclosure" where inItem:
             if let url = attributes["url"].flatMap(Self.url) { itemAudio = url }
+        case "itunes:category" where !inItem:
+            if let text = attributes["text"], !channelCategories.contains(text) { channelCategories.append(text) }
         case "itunes:image":
             if let url = attributes["href"].flatMap(Self.url) {
                 if inItem { itemImage = url } else { channelImage = url }
@@ -113,15 +139,30 @@ final class PodcastFeedParser: NSObject, XMLParserDelegate {
             case "guid": itemGuid = value
             case "pubdate": itemDate = value
             case "itunes:duration": itemDuration = value
+            case "description" where parent == "item": itemDescription = value
+            case "itunes:summary": itemSummary = value
+            case "content:encoded": itemContent = value
+            case "link" where parent == "item": itemLink = value
+            case "itunes:season": itemSeason = value
+            case "itunes:episode": itemNumber = value
+            case "itunes:explicit": itemExplicit = value.lowercased()
             case "item":
                 inItem = false
                 if let audio = itemAudio {
                     let id = itemGuid.isEmpty ? audio.absoluteString : itemGuid
+                    // La descrizione più completa fra quelle che il feed offre.
+                    let rich = [itemContent, itemDescription, itemSummary].max { $0.count < $1.count } ?? ""
+                    let text = Self.plainText(rich)
                     episodes.append(PodcastEpisode(id: id, feedURL: feedURL,
                                                    title: itemTitle.isEmpty ? "Episodio" : itemTitle,
                                                    date: Self.date(itemDate),
                                                    duration: Self.seconds(itemDuration),
-                                                   audioURL: audio, artworkURL: itemImage))
+                                                   audioURL: audio, artworkURL: itemImage,
+                                                   summary: text.isEmpty ? nil : String(text.prefix(8000)),
+                                                   link: Self.url(itemLink),
+                                                   season: Int(itemSeason),
+                                                   number: Int(itemNumber),
+                                                   explicit: itemExplicit.isEmpty ? nil : ["yes", "true", "explicit"].contains(itemExplicit)))
                 }
             default: break
             }
@@ -130,13 +171,20 @@ final class PodcastFeedParser: NSObject, XMLParserDelegate {
             case "title" where parent == "channel": channelTitle = value
             case "itunes:author" where parent == "channel": channelAuthor = value
             case "url" where parent == "image": if channelImage == nil { channelImage = Self.url(value) }
+            case "link" where parent == "channel": if channelLink.isEmpty { channelLink = value }
+            case "language" where parent == "channel": channelLanguage = value
+            case "copyright" where parent == "channel": channelCopyright = value
             case "description" where parent == "channel", "itunes:summary" where parent == "channel":
                 if channelSummary.isEmpty { channelSummary = Self.plainText(value) }
             case "channel":
                 podcast = Podcast(feedURL: feedURL, title: channelTitle,
                                   author: channelAuthor.isEmpty ? nil : channelAuthor,
                                   artworkURL: channelImage,
-                                  summary: channelSummary.isEmpty ? nil : channelSummary)
+                                  summary: channelSummary.isEmpty ? nil : channelSummary,
+                                  website: Self.url(channelLink),
+                                  language: channelLanguage.isEmpty ? nil : channelLanguage,
+                                  categories: channelCategories.isEmpty ? nil : channelCategories,
+                                  copyright: channelCopyright.isEmpty ? nil : channelCopyright)
             default: break
             }
         }
@@ -175,10 +223,17 @@ final class PodcastFeedParser: NSObject, XMLParserDelegate {
 
     static func plainText(_ html: String) -> String {
         var text = html.replacingOccurrences(of: "<br\\s*/?>", with: "\n", options: .regularExpression)
+        text = text.replacingOccurrences(of: "</p>|</li>|</h[1-6]>", with: "\n\n", options: [.regularExpression, .caseInsensitive])
+        text = text.replacingOccurrences(of: "<li[^>]*>", with: "• ", options: [.regularExpression, .caseInsensitive])
+        // I link restano: "testo (indirizzo)".
+        text = text.replacingOccurrences(of: #"<a[^>]*href=["']([^"']+)["'][^>]*>(.*?)</a>"#, with: "$2 ($1)",
+                                         options: [.regularExpression, .caseInsensitive])
         text = text.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
         for (entity, char) in ["&amp;": "&", "&quot;": "\"", "&#39;": "'", "&apos;": "'", "&lt;": "<", "&gt;": ">", "&nbsp;": " "] {
             text = text.replacingOccurrences(of: entity, with: char)
         }
+        text = text.replacingOccurrences(of: "&#8217;", with: "’").replacingOccurrences(of: "&#8211;", with: "–")
+        text = text.replacingOccurrences(of: "\n{3,}", with: "\n\n", options: .regularExpression)
         return text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
@@ -259,6 +314,20 @@ final class PodcastStore {
 
     func episodes(of podcast: Podcast) -> [PodcastEpisode] {
         episodes[podcast.id] ?? []
+    }
+
+    /// La puntata corrispondente a un "brano" in coda (per la schermata INFO).
+    func episode(forSongId songId: String) -> PodcastEpisode? {
+        for list in episodes.values {
+            if let found = list.first(where: { $0.songId == songId }) { return found }
+        }
+        return nil
+    }
+
+    /// Il podcast di un feed.
+    func podcast(feed: URL?) -> Podcast? {
+        guard let feed else { return nil }
+        return podcasts.first { $0.feedURL == feed }
     }
 
     /// Gli episodi più recenti di tutti i podcast seguiti.

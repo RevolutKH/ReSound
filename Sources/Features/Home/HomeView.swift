@@ -154,7 +154,7 @@ struct HomeView: View {
         .background(alignment: .top) {
             // Lo stesso pannello a LED del player, con i colori dell'ultimo brano; sfuma nel fondo.
             LiveBackground(palette: player.palette, bpm: player.effectiveBPM,
-                           isPlaying: player.isPlaying && isVisible && !player.showFullPlayer,
+                           isPlaying: player.isPlaying && isVisible && !player.showFullPlayer && !showAccount,
                            energy: { player.currentEnergy() })
                 .mask(LinearGradient(stops: [.init(color: .black, location: 0),
                                              .init(color: .black, location: 0.6),

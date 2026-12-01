@@ -16,6 +16,7 @@ struct NowPlayingView: View {
     @State private var playlistOpen = false
     @State private var showQueue = false
     @State private var showLyrics = false
+    @State private var showEpisodeInfo = false
     @State private var showCreatePlaylist = false
     @State private var newPlaylistName = ""
     @State private var showAddToPlaylist = false
@@ -66,6 +67,11 @@ struct NowPlayingView: View {
             QueueView()
                 .presentationDetents([.medium, .large])
                 .presentationBackground(.ultraThinMaterial)
+        }
+        .sheet(isPresented: $showEpisodeInfo) {
+            if let song = player.currentSong {
+                EpisodeInfoView(song: song)
+            }
         }
         .sheet(isPresented: $showLyrics) {
             if let song = player.currentSong {
@@ -401,8 +407,18 @@ struct NowPlayingView: View {
                 .transition(.scale(scale: 0.2).combined(with: .opacity))
             }
 
-            HardKey(accessibilityLabel: "Testo del brano", action: { showLyrics = true }) {
-                PixelIcon(rects: PixelArt.lyrics)
+            if player.currentSong?.isPodcast == true {
+                // Podcast: al posto del testo, le INFO della puntata.
+                HardKey(accessibilityLabel: "Informazioni sulla puntata", action: { showEpisodeInfo = true }) {
+                    VStack(spacing: 4) {
+                        Image(systemName: "info").font(.system(size: 15, weight: .black))
+                        Text("INFO").font(.doto(9, black: true))
+                    }
+                }
+            } else {
+                HardKey(accessibilityLabel: "Testo del brano", action: { showLyrics = true }) {
+                    PixelIcon(rects: PixelArt.lyrics)
+                }
             }
         }
         .frame(maxWidth: .infinity)

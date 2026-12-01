@@ -128,3 +128,5 @@ Concentriamoci. · Caffè e cassa dritta? · Vai di {artista} · Oggi {genere}? 
 ## Player dei podcast
 - Tasti: PUNTATE (apre la pagina di quel podcast con tutte le puntate) · −15 · PLAY · +30 · velocità ×1 → ×1.5 → ×2 (LED arancio se non è ×1; ricordata). La voce resta naturale a velocità alta (timeDomain).
 - Il display del player è una vista a parte: il tempo che scorre non ridisegna più tutto il player. Copertine oltre 1000 px rimpicciolite prima di mostrarle.
+- Player podcast: il tasto TESTI diventa INFO — puntata (descrizione completa con link toccabili, data, durata, stagione/puntata, esplicito, quanto ascoltato), PAGINA PUNTATA / SITO PODCAST, e il podcast (descrizione, categorie, lingua, diritti, numero di puntate). Tutto dal feed RSS, nessuna ricerca.
+- Aperture a tendina: lo sfondo LED parte 0,5 s dopo (a tendina arrivata), pannello della Home fermo anche con le Impostazioni aperte, piastrella delle fessure creata una sola volta.

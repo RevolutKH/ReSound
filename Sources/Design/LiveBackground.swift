@@ -53,20 +53,22 @@ struct LiveBackground: View {
 
     @State private var clock = BackgroundClock()
     @State private var field = LEDField()
+    /// Parte solo dopo che la tendina ha finito di salire: così l'apertura resta liscia.
+    @State private var started = false
     @Environment(\.displayScale) private var displayScale
     @AppStorage(AppSettings.Keys.animations) private var animationsEnabled = true
 
     var body: some View {
         // Lento e morbido: segue solo l'interruttore "Animazioni" dell'app,
         // non "Riduci movimento" di iOS (che altrimenti lo fermava del tutto).
-        let animate = isPlaying && animationsEnabled
+        let animate = started && isPlaying && animationsEnabled
         let colors = palette.colors.map { LEDField.rgb($0) }
-        let grid = LEDGrid(scale: displayScale)
+        let grid = LEDGrid.cached(scale: displayScale)
         GeometryReader { geo in
             let columns = Int((geo.size.width / grid.pitch).rounded(.up))
             let rows = Int((geo.size.height / grid.pitch).rounded(.up))
             ZStack(alignment: .topLeading) {
-                TimelineView(.animation(minimumInterval: 1.0 / 60, paused: !animate)) { timeline in
+                TimelineView(.animation(minimumInterval: 1.0 / 45, paused: !animate)) { timeline in
                     let _ = clock.advance(to: timeline.date.timeIntervalSinceReferenceDate,
                                           targetSpeed: max(bpm, 60) / 120 * (0.35 + 0.5 * clock.level),
                                           targetLevel: animate ? energy() : 0.35)
@@ -96,6 +98,10 @@ struct LiveBackground: View {
         .ignoresSafeArea()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+        .task {
+            try? await Task.sleep(for: .milliseconds(500))
+            started = true
+        }
     }
 }
 
@@ -103,6 +109,15 @@ struct LiveBackground: View {
 struct LEDGrid {
     let pitch: CGFloat
     let tile: UIImage
+
+    /// Creata una volta sola per ogni densità di schermo.
+    @MainActor private static var cache: [CGFloat: LEDGrid] = [:]
+    @MainActor static func cached(scale: CGFloat) -> LEDGrid {
+        if let grid = cache[scale] { return grid }
+        let grid = LEDGrid(scale: scale)
+        cache[scale] = grid
+        return grid
+    }
 
     init(scale: CGFloat) {
         // Su iPhone a 3x: 13 pixel per LED (9 di luce + 4 di fessura).
