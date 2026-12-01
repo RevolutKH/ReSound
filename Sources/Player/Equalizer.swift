@@ -85,7 +85,8 @@ enum Equalizer {
             parameters.audioTapProcessor = tap
             let mix = AVMutableAudioMix()
             mix.inputParameters = [parameters]
-            item.audioMix = mix
+            let box = AudioMixBox(mix: mix)
+            await MainActor.run { item.audioMix = box.mix }
         }
     }
 
@@ -108,6 +109,11 @@ enum Equalizer {
         }
         return tap
     }
+}
+
+/// Il mix si prepara fuori dal filo principale e si consegna al lettore su quello principale.
+private struct AudioMixBox: @unchecked Sendable {
+    let mix: AVAudioMix
 }
 
 // MARK: - Il filtro (lavora mentre l'audio suona)
