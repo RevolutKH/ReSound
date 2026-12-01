@@ -78,7 +78,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete latest --yes --cleanup-tag || true
+          VERSION=$(grep -E "MARKETING_VERSION" project.yml | head -1 | sed -E 's/.*"([^"]+)".*/\1/')
+          printf '%s\n' \
+            "Build automatica **${{ github.run_number }}** della versione **${VERSION}**." \
+            "" \
+            "**Installazione:** scarica \`ReSound.ipa\` qui sotto e aprilo con SideStore." \
+            "" \
+            "Novità: [CHANGELOG.md](https://github.com/${{ github.repository }}/blob/main/CHANGELOG.md) · Commit: ${{ github.sha }}" > notes.md
           gh release create latest ReSound.ipa \
-            --title "Re:Sound build ${{ github.run_number }}" \
-            --notes "Compilato da ${{ github.sha }}. Scarica ReSound.ipa e aprilo con LiveContainer o SideStore." \
+            --title "Re:Sound ${VERSION} (build ${{ github.run_number }})" \
+            --notes-file notes.md \
             --latest
