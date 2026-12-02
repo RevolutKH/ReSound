@@ -72,7 +72,7 @@ struct CrateView: View {
                         Text("La cassa")
                             .font(.doto(20, black: true))
                             .foregroundStyle(Theme.ink)
-                        Text(isScanning && albums.isEmpty ? "CERCO GLI ALBUM HI-RES…" : "\(albums.count) DISCHI · SOLO HI-RES")
+                        Text(isScanning && albums.isEmpty ? "CERCO GLI ALBUM LOSSLESS…" : "\(albums.count) DISCHI · SOLO LOSSLESS")
                             .font(.doto(10, black: true))
                             .tracking(1.5)
                             .foregroundStyle(Theme.textSecondary)
@@ -240,11 +240,11 @@ struct CrateView: View {
             Spacer()
             if isScanning {
                 ProgressView().tint(.white)
-                Text("Cerco nel tuo server gli album hi-res…")
+                Text("Cerco nel tuo server gli album lossless…")
             } else {
-                Text("Nessun album hi-res")
+                Text("Nessun album lossless")
                     .font(.doto(18, black: true))
-                Text("Nella cassa entrano solo gli album a 24 bit e sopra i 44,1 kHz.")
+                Text("Nella cassa entrano solo gli album senza perdita: FLAC, ALAC, WAV o AIFF.")
                     .multilineTextAlignment(.center)
             }
             Spacer()

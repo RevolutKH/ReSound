@@ -43,7 +43,7 @@ final class SlowRoom {
     /// Brani del disco sul piatto, in ordine.
     private(set) var tracks: [Song] = []
 
-    /// Catalogo degli album hi-res (24 bit, sopra 44,1 kHz).
+    /// Catalogo degli album lossless (FLAC, ALAC, WAV, AIFF).
     private(set) var albums: [SlowAlbum] = []
     private(set) var isScanning = false
     private(set) var scanError: String?
@@ -150,10 +150,15 @@ final class SlowRoom {
         }
     }
 
-    /// Hi-res = tutti i brani dell'album a 24 bit (o più) e sopra i 44,1 kHz.
+    /// Nella cassa entrano gli album lossless: tutti i brani senza perdita (FLAC, ALAC, WAV, AIFF),
+    /// qualità CD o superiore. Gli hi-res (24 bit, sopra 44,1 kHz) lo mostrano nell'etichetta.
     private static func isHiRes(_ song: Song) -> Bool {
-        guard let depth = song.bitDepth, let rate = song.samplingRate else { return false }
-        return depth >= 24 && rate > 44_100
+        let suffix = (song.suffix ?? "").lowercased()
+        let lossless: Set<String> = ["flac", "alac", "wav", "aif", "aiff"]
+        if lossless.contains(suffix) { return true }
+        // .m4a può essere ALAC (senza perdita, ha la profondità in bit) o AAC (compresso, non ce l'ha).
+        if suffix == "m4a", let depth = song.bitDepth, depth >= 16 { return true }
+        return false
     }
 
     /// Metodo veloce: Navidrome restituisce tutti i brani con una ricerca vuota.
@@ -209,7 +214,7 @@ final class SlowRoom {
     }
 
     private static var cacheURL: URL {
-        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("slow-hires.json")
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("slow-lossless.json")
     }
 
     private static func loadCache() -> [SlowAlbum] {
