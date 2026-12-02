@@ -58,6 +58,10 @@ final class PlayerController {
     /// C'è qualcosa nel lettore (brano o radio)?
     var hasMedia: Bool { currentSong != nil || station != nil }
 
+    /// Sala d'ascolto (Slow): file originale, niente equalizzatore né crossfade,
+    /// e iPhone prova a usare la stessa frequenza del file.
+    var purist = false
+
     /// Durata del crossfade in secondi (0 = spento).
     var crossfadeSeconds: Double = 6 {
         didSet { UserDefaults.standard.set(crossfadeSeconds, forKey: Keys.crossfade) }
@@ -491,16 +495,23 @@ final class PlayerController {
         if let podcast = song.podcastAudioURL {
             // Podcast: sempre in streaming, niente buffer.
             url = podcast
-        } else if let local = TrackCache.shared.cachedURL(for: song) {
+        } else if !purist, let local = TrackCache.shared.cachedURL(for: song) {
             url = local
-        } else if let remote = client?.streamURL(for: song) {
+        } else if let remote = client?.streamURL(for: song, original: purist) {
             url = remote
         } else {
             return nil
         }
         let item = AVPlayerItem(url: url)
         if song.isPodcast { item.audioTimePitchAlgorithm = .timeDomain }
-        Equalizer.attach(to: item)
+        if purist {
+            // Percorso pulito: l'uscita di iPhone segue la frequenza del file (se l'uscita lo permette).
+            if let rate = song.samplingRate, rate > 0 {
+                try? AVAudioSession.sharedInstance().setPreferredSampleRate(Double(rate))
+            }
+        } else {
+            Equalizer.attach(to: item)
+        }
         return item
     }
 
@@ -717,7 +728,7 @@ final class PlayerController {
     /// Negli ultimi secondi del brano parte il successivo sull'altro lettore
     /// e i volumi si incrociano.
     private func startCrossfadeIfNeeded() {
-        guard crossfadeSeconds > 0, !isCrossfading, !isSeeking, repeatMode != .one, isPlaying,
+        guard crossfadeSeconds > 0, !purist, !isCrossfading, !isSeeking, repeatMode != .one, isPlaying,
               let index = currentIndex, duration > crossfadeSeconds * 2 + 5 else { return }
         let remaining = duration - currentTime
         guard remaining <= crossfadeSeconds, remaining > 0.6 else { return }

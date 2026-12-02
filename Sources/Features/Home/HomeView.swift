@@ -9,6 +9,9 @@ struct HomeView: View {
     @Environment(AppSession.self) private var session
     @Environment(PlayerController.self) private var player
     @Environment(PodcastStore.self) private var podcasts
+    @Environment(SlowRoom.self) private var slow
+    /// La leva della sala d'ascolto è scoperta (i MIX sono scorsi via)?
+    @State private var leverShown = false
 
     @State private var recent: [Album] = []
     @State private var newest: [Album] = []
@@ -29,7 +32,7 @@ struct HomeView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 26) {
+                VStack(alignment: .leading, spacing: 18) {
                     ledHeader
 
                     if let errorMessage {
@@ -39,8 +42,13 @@ struct HomeView: View {
                         .padding(.horizontal, 20)
                     }
 
-                    mixGrid
-                        .padding(.horizontal, 20)
+                    SlowMixZone(revealed: $leverShown, onEnter: { splitY in
+                        // La Home si apre in due ante attorno alla leva e sotto c'è la sala.
+                        Doors.open(splitAt: splitY)
+                        slow.enter(player: player)
+                    }) {
+                        mixGrid
+                    }
 
                     if isLoading && recent.isEmpty && newest.isEmpty && frequent.isEmpty {
                         ProgressView()
@@ -156,8 +164,8 @@ struct HomeView: View {
         }
         .padding(.horizontal, 20)
         .padding(.top, 8)
-        .padding(.bottom, 34)
-        .frame(maxWidth: .infinity, minHeight: 250, alignment: .topLeading)
+        .padding(.bottom, 20)
+        .frame(maxWidth: .infinity, minHeight: 230, alignment: .topLeading)
         .background(alignment: .top) {
             // Lo stesso pannello a LED del player, con i colori dell'ultimo brano; sfuma nel fondo.
             LiveBackground(palette: player.palette, bpm: player.effectiveBPM,
@@ -377,7 +385,7 @@ struct MixKey: View {
             }
         }
         .buttonStyle(HardKeyStyle(kind: .dark, haptic: .medium, cornerRadius: 18))
-        .frame(height: 96)
+        .frame(height: 82)
         .accessibilityLabel("\(title), \(subtitle)")
     }
 }

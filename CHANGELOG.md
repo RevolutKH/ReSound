@@ -2,6 +2,18 @@
 
 Numerazione: **1.1.02** = versione 1.1, aggiornamento 02. Le ultime due cifre salgono a ogni aggiornamento; il secondo numero cambia con le novità grosse.
 
+## 1.2.00 beta — in prova
+**Sala d'ascolto «Slow»**, per chi ascolta un disco dall'inizio alla fine. Si installa come app separata, «Re:Sound β».
+- **Viti e leva in Home**: i MIX ora stanno sopra il mini-lettore; tocchi le tre vitine a destra e al loro posto arriva la leva. Va alzata trascinandola: è dura, vibra sempre di più e poi scatta.
+- **La Home si apre in due** e sotto c'è la sala: la camera arriva dall'alto, fa un giro completo attorno al giradischi (con piccole vibrazioni) e si ferma.
+- **Giradischi in 3D**, costruito nell'app: piatto con strobo a LED, braccio che avanza con l'album, puntina che si alza in pausa.
+- **La cassa dei dischi**: dentro solo gli album hi-res (24 bit, sopra 44,1 kHz). Si sfoglia col dito, la lente cerca l'artista, un tocco mette il disco sul piatto. Scorri in alto sul disco per rimetterlo via.
+- **Player del vinile**: scaletta a rotella, play, avanti e VOL, che apre il cursore del volume.
+- **CATENA**: tutti i dati del suono, dal file all'uscita, con i LED (verde intatto, arancio convertito, rosso compresso).
+- **Percorso pulito** nella sala: file originale, niente equalizzatore né crossfade, iPhone prova a usare la frequenza del file.
+- La sala resta aperta anche chiudendo l'app o dopo una chiamata. Per uscire si abbassa la leva sul muro.
+- Richiede iOS 18.
+
 ## 1.1.02 — dicembre 2026
 - **Impostazioni riordinate** in cinque sezioni (Profilo, Suono, Vibrazioni e schermo, Memoria, Info), con tasti in alto che portano dritti alla sezione.
 - **Forza delle vibrazioni**: OFF, leggere, medie o forti, con il tasto PROVA per sentirle.

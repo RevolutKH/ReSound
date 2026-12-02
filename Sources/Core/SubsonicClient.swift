@@ -286,9 +286,10 @@ final class SubsonicClient {
 
     /// Indirizzo per lo streaming. I formati che iPhone non sa leggere (opus, ogg, wma...)
     /// e le qualità ridotte scelte nelle Impostazioni arrivano convertiti in MP3 da Navidrome.
-    func streamURL(for song: Song) -> URL? {
+    /// original = sala d'ascolto: file originale, senza conversioni (salvo i formati che iPhone non legge).
+    func streamURL(for song: Song, original: Bool = false) -> URL? {
         var query = [URLQueryItem(name: "id", value: song.id)]
-        if let bitRate = Self.transcodeBitRate(for: song) {
+        if let bitRate = Self.transcodeBitRate(for: song, original: original) {
             query += [
                 URLQueryItem(name: "format", value: "mp3"),
                 URLQueryItem(name: "maxBitRate", value: String(bitRate)),
@@ -299,12 +300,13 @@ final class SubsonicClient {
     }
 
     /// Se il brano va convertito in MP3, a quale qualità. nil = file originale.
-    static func transcodeBitRate(for song: Song) -> Int? {
+    static func transcodeBitRate(for song: Song, original: Bool = false) -> Int? {
         let unsupported: Set<String> = ["opus", "ogg", "oga", "wma", "ape", "wv", "mpc", "dsf", "dff", "webm"]
         let quality = AppSettings.currentQuality
         if let suffix = song.suffix?.lowercased(), unsupported.contains(suffix) {
             return quality.maxBitRate ?? 320
         }
+        if original { return nil }
         return quality.maxBitRate
     }
 

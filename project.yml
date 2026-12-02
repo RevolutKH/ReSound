@@ -6,13 +6,15 @@ name: ReSound
 options:
   bundleIdPrefix: com.revolutkh
   deploymentTarget:
-    iOS: "17.0"
+    iOS: "18.0"
   createIntermediateGroups: true
 
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.1.02"
+    MARKETING_VERSION: "1.2.00"
+    # Nome sotto l'icona. La beta lo cambia in "Re:Sound β" (vedi build.yml).
+    APP_DISPLAY_NAME: "Re:Sound"
     CURRENT_PROJECT_VERSION: "1"
     # App non firmata: la firma la fa SideStore / LiveContainer
     CODE_SIGNING_ALLOWED: "NO"

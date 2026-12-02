@@ -1,0 +1,222 @@
+import Foundation
+import Observation
+import SwiftUI
+
+/// Un album della sala d'ascolto (solo hi-res).
+struct SlowAlbum: Codable, Identifiable, Hashable {
+    let id: String
+    let name: String
+    let artist: String
+    let coverArt: String?
+    let year: Int?
+    /// Es. "FLAC 24·96"
+    let quality: String
+
+    /// Lettera del divisorio nella cassa.
+    var letter: String {
+        let first = artist.trimmingCharacters(in: .whitespaces).first.map { String($0).uppercased() } ?? "#"
+        return first.rangeOfCharacter(from: .letters) == nil ? "#" : first
+    }
+}
+
+/// Stato della sala d'ascolto («Slow»): è una zona a parte dell'app.
+/// Resta aperta anche se chiudi l'app o arriva una chiamata: quando torni sei ancora lì.
+@MainActor
+@Observable
+final class SlowRoom {
+    enum Phase: Equatable {
+        case intro      // la camera arriva sul giradischi
+        case crate      // la cassa dei dischi, vista dall'alto
+        case turntable  // un disco è sul piatto
+    }
+
+    private enum Keys {
+        static let open = "slow.open"
+        static let album = "slow.album"
+    }
+
+    /// La sala è aperta?
+    private(set) var isOpen: Bool
+    var phase: Phase = .crate
+    /// Il disco sul piatto (nil = piatto vuoto).
+    private(set) var album: SlowAlbum?
+    /// Brani del disco sul piatto, in ordine.
+    private(set) var tracks: [Song] = []
+
+    /// Catalogo degli album hi-res (24 bit, sopra 44,1 kHz).
+    private(set) var albums: [SlowAlbum] = []
+    private(set) var isScanning = false
+    private(set) var scanError: String?
+
+    init() {
+        isOpen = UserDefaults.standard.bool(forKey: Keys.open)
+        if let data = UserDefaults.standard.data(forKey: Keys.album),
+           let saved = try? JSONDecoder().decode(SlowAlbum.self, from: data) {
+            album = saved
+        }
+        albums = Self.loadCache()
+    }
+
+    // MARK: - Entrare e uscire
+
+    /// Leva alzata: si entra. La musica si ferma, si parte sempre dalla scelta di un disco.
+    func enter(player: PlayerController) {
+        player.pause()
+        player.purist = true
+        album = nil
+        tracks = []
+        saveAlbum()
+        phase = .intro
+        isOpen = true
+        UserDefaults.standard.set(true, forKey: Keys.open)
+    }
+
+    /// Leva abbassata: si spegne l'impianto e si torna in Home.
+    func leave(player: PlayerController) {
+        player.pause()
+        player.purist = false
+        isOpen = false
+        UserDefaults.standard.set(false, forKey: Keys.open)
+    }
+
+    /// Riaprendo l'app dentro la sala: si torna dove eri.
+    func restore(player: PlayerController) {
+        guard isOpen else { return }
+        player.purist = true
+        if let album, player.currentSong?.albumId == album.id {
+            tracks = player.queue
+            phase = .turntable
+        } else {
+            album = nil
+            phase = .crate
+        }
+    }
+
+    // MARK: - Dischi
+
+    /// Mette il disco sul piatto e lo fa suonare dall'inizio.
+    func place(_ chosen: SlowAlbum, client: SubsonicClient, player: PlayerController) async throws {
+        let full = try await client.album(id: chosen.id)
+        let songs = (full.song ?? []).sorted { a, b in
+            (a.discNumber ?? 1, a.track ?? 0) < (b.discNumber ?? 1, b.track ?? 0)
+        }
+        guard !songs.isEmpty else { return }
+        album = chosen
+        tracks = songs
+        saveAlbum()
+        phase = .turntable
+        player.purist = true
+        player.play(songs)
+    }
+
+    /// Togli il disco: torna nella sua busta e nella cassa.
+    func removeRecord(player: PlayerController) {
+        player.pause()
+        album = nil
+        tracks = []
+        saveAlbum()
+        phase = .crate
+    }
+
+    private func saveAlbum() {
+        if let album, let data = try? JSONEncoder().encode(album) {
+            UserDefaults.standard.set(data, forKey: Keys.album)
+        } else {
+            UserDefaults.standard.removeObject(forKey: Keys.album)
+        }
+    }
+
+    // MARK: - Catalogo hi-res
+
+    /// Cerca nel server tutti gli album in alta risoluzione. Il risultato resta salvato sul telefono.
+    func scan(client: SubsonicClient) async {
+        guard !isScanning else { return }
+        isScanning = true
+        scanError = nil
+        defer { isScanning = false }
+        do {
+            var found = try await Self.scanBySongs(client: client)
+            if found == nil { found = try await Self.scanByAlbums(client: client) }
+            let sorted = (found ?? []).sorted {
+                ($0.artist.lowercased(), $0.year ?? 0, $0.name.lowercased()) < ($1.artist.lowercased(), $1.year ?? 0, $1.name.lowercased())
+            }
+            albums = sorted
+            Self.saveCache(sorted)
+        } catch {
+            if albums.isEmpty { scanError = error.localizedDescription }
+        }
+    }
+
+    /// Hi-res = tutti i brani dell'album a 24 bit (o più) e sopra i 44,1 kHz.
+    private static func isHiRes(_ song: Song) -> Bool {
+        guard let depth = song.bitDepth, let rate = song.samplingRate else { return false }
+        return depth >= 24 && rate > 44_100
+    }
+
+    /// Metodo veloce: Navidrome restituisce tutti i brani con una ricerca vuota.
+    /// nil = il server non lo permette.
+    private static func scanBySongs(client: SubsonicClient) async throws -> [SlowAlbum]? {
+        var offset = 0
+        let page = 500
+        var groups: [String: (first: Song, allHiRes: Bool)] = [:]
+        var order: [String] = []
+        while true {
+            let result = try await client.search("", artistCount: 0, albumCount: 0, songCount: page, songOffset: offset)
+            let songs = result.song ?? []
+            if offset == 0 && songs.isEmpty { return nil }
+            for song in songs {
+                guard let albumId = song.albumId else { continue }
+                if let existing = groups[albumId] {
+                    groups[albumId] = (existing.first, existing.allHiRes && isHiRes(song))
+                } else {
+                    groups[albumId] = (song, isHiRes(song))
+                    order.append(albumId)
+                }
+            }
+            if songs.count < page { break }
+            offset += page
+            if offset > 200_000 { break }
+        }
+        return order.compactMap { id in
+            guard let group = groups[id], group.allHiRes else { return nil }
+            let s = group.first
+            return SlowAlbum(id: id, name: s.album ?? "Senza titolo", artist: s.artist ?? "Artista sconosciuto",
+                             coverArt: s.coverArt, year: s.year, quality: s.qualityLabel)
+        }
+    }
+
+    /// Metodo lento (se la ricerca vuota non funziona): album per album.
+    private static func scanByAlbums(client: SubsonicClient) async throws -> [SlowAlbum] {
+        var all: [Album] = []
+        var offset = 0
+        while true {
+            let page = try await client.albumList(type: "alphabeticalByArtist", size: 500, offset: offset)
+            all += page
+            if page.count < 500 { break }
+            offset += 500
+        }
+        var result: [SlowAlbum] = []
+        for album in all {
+            guard let full = try? await client.album(id: album.id), let songs = full.song, !songs.isEmpty,
+                  songs.allSatisfy(isHiRes) else { continue }
+            result.append(SlowAlbum(id: album.id, name: album.name, artist: album.artist ?? "Artista sconosciuto",
+                                    coverArt: album.coverArt, year: album.year, quality: songs[0].qualityLabel))
+        }
+        return result
+    }
+
+    private static var cacheURL: URL {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("slow-hires.json")
+    }
+
+    private static func loadCache() -> [SlowAlbum] {
+        guard let data = try? Data(contentsOf: cacheURL) else { return [] }
+        return (try? JSONDecoder().decode([SlowAlbum].self, from: data)) ?? []
+    }
+
+    private static func saveCache(_ albums: [SlowAlbum]) {
+        if let data = try? JSONEncoder().encode(albums) {
+            try? data.write(to: cacheURL, options: .atomic)
+        }
+    }
+}

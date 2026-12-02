@@ -42,41 +42,50 @@ struct MainTabView: View {
     @Environment(AppSession.self) private var session
     @State private var tab: AppTab = .home
     @State private var deckHeight: CGFloat = 90
+    /// Sala d'ascolto «Slow»: zona a parte, sopra a tutto.
+    @State private var slow = SlowRoom()
     @AppStorage(AppSettings.Keys.tilt) private var tiltSetting = true
     @Environment(\.scenePhase) private var scenePhase
     /// Lega la copertina del mini-player al player a schermo intero (zoom).
     @Namespace private var playerZoom
 
     var body: some View {
-        @Bindable var player = player
+        ZStack {
+            TabView(selection: $tab) {
+                ForEach(AppTab.allCases, id: \.self) { item in
+                    screen(for: item)
+                        // Ogni lista lascia in fondo lo spazio del modulo (vedi deckClearance).
+                        .environment(\.deckInset, deckHeight + 20)
+                        .toolbar(.hidden, for: .tabBar)
+                        .tag(item)
+                }
+            }
+            .overlay(alignment: .bottom) {
+                BottomDeck(tab: $tab)
+                    .environment(\.playerZoomNamespace, playerZoom)
+                    .onGeometryChange(for: CGFloat.self) { proxy in
+                        proxy.size.height
+                    } action: { height in
+                        deckHeight = height
+                    }
+                    .background(alignment: .bottom) {
+                        // Il contenuto che scorre sfuma dietro al modulo, anche ai lati.
+                        LinearGradient(colors: [Theme.background.opacity(0), Theme.background],
+                                       startPoint: .top, endPoint: .center)
+                            .padding(.top, -30)
+                            .ignoresSafeArea(edges: .bottom)
+                            .allowsHitTesting(false)
+                    }
+            }
 
-        TabView(selection: $tab) {
-            ForEach(AppTab.allCases, id: \.self) { item in
-                screen(for: item)
-                    // Ogni lista lascia in fondo lo spazio del modulo (vedi deckClearance).
-                    .environment(\.deckInset, deckHeight + 20)
-                    .toolbar(.hidden, for: .tabBar)
-                    .tag(item)
+            if slow.isOpen {
+                SlowRoomView()
+                    .zIndex(10)
             }
         }
-        .overlay(alignment: .bottom) {
-            BottomDeck(tab: $tab)
-                .environment(\.playerZoomNamespace, playerZoom)
-                .onGeometryChange(for: CGFloat.self) { proxy in
-                    proxy.size.height
-                } action: { height in
-                    deckHeight = height
-                }
-                .background(alignment: .bottom) {
-                    // Il contenuto che scorre sfuma dietro al modulo, anche ai lati.
-                    LinearGradient(colors: [Theme.background.opacity(0), Theme.background],
-                                   startPoint: .top, endPoint: .center)
-                        .padding(.top, -30)
-                        .ignoresSafeArea(edges: .bottom)
-                        .allowsHitTesting(false)
-                }
-        }
-        .fullScreenCover(isPresented: $player.showFullPlayer) {
+        .environment(slow)
+        .fullScreenCover(isPresented: Binding(get: { player.showFullPlayer && !slow.isOpen },
+                                              set: { player.showFullPlayer = $0 })) {
             NowPlayingView()
                 .presentationBackground(.clear)
                 .playerZoomDestination(playerZoom)
