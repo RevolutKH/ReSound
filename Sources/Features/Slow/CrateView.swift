@@ -134,7 +134,7 @@ struct CrateView: View {
             .zIndex(1000)
         }
         .animation(.spring(response: 0.32, dampingFraction: 0.78), value: index)
-        .animation(.easeIn(duration: 0.7), value: lifting)
+        .animation(.easeInOut(duration: 1.4), value: lifting)
     }
 
     @ViewBuilder
@@ -208,9 +208,9 @@ struct CrateView: View {
         fieldFocused = false
         lifting = album.id
         Task { @MainActor in
-            try? await Task.sleep(for: .seconds(0.7))
+            try? await Task.sleep(for: .seconds(1.4))
             onPick(album)
-            try? await Task.sleep(for: .seconds(0.6))
+            try? await Task.sleep(for: .seconds(1.8))
             lifting = nil
         }
     }

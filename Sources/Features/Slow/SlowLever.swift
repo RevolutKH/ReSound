@@ -74,7 +74,7 @@ struct SlowLever: View {
         Haptics.play(.heavy)
         withAnimation(.spring(response: 0.22, dampingFraction: 0.5)) { progress = 1 }
         Task { @MainActor in
-            try? await Task.sleep(for: .seconds(0.3))
+            try? await Task.sleep(for: .seconds(0.6))
             onFlip()
         }
     }

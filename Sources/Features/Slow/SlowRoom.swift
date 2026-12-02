@@ -106,6 +106,9 @@ final class SlowRoom {
         saveAlbum()
         phase = .turntable
         player.purist = true
+        // Prima il disco si posa e il braccio arriva sul primo solco, poi la puntina scende e parte la musica.
+        try? await Task.sleep(for: .seconds(3.2))
+        guard album?.id == chosen.id, isOpen else { return }
         player.play(songs)
     }
 

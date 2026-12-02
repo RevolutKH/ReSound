@@ -6,6 +6,8 @@ import SwiftUI
 /// Se non alzi la leva resta lì; per richiuderla tocchi le viti o scorri a destra.
 struct SlowMixZone<Content: View>: View {
     @Binding var revealed: Bool
+    /// Cambia quando si esce dalla sala: la leva torna giù, pronta.
+    var leverKey: Bool = false
     /// Leva alzata. Riceve l'altezza (sullo schermo) dove la Home si divide in due.
     let onEnter: (CGFloat) -> Void
     @ViewBuilder let content: () -> Content
@@ -38,7 +40,7 @@ struct SlowMixZone<Content: View>: View {
                     if dx > 0 && revealed { setRevealed(false) }
                 }
         )
-        .animation(.spring(response: 0.55, dampingFraction: 0.86), value: revealed)
+        .animation(.spring(response: 0.95, dampingFraction: 0.88), value: revealed)
     }
 
     private func setRevealed(_ value: Bool) {
@@ -74,6 +76,7 @@ struct SlowMixZone<Content: View>: View {
             PixelField()
             VStack(spacing: 18) {
                 SlowLever(isUp: false, size: 80) { onEnter(midY) }
+                    .id(leverKey)
                 Text("SALA D'ASCOLTO")
                     .font(.doto(10, black: true))
                     .tracking(3)

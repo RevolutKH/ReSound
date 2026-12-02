@@ -226,17 +226,17 @@ final class TurntableCoordinator {
                 disc.position = [0, 0.18, 0]
                 var down = disc.transform
                 down.translation = [0, 0.021, 0]
-                disc.move(to: down, relativeTo: platter, duration: 0.8, timingFunction: .easeOut)
+                disc.move(to: down, relativeTo: platter, duration: 1.8, timingFunction: .easeInOut)
                 Task { @MainActor in
-                    try? await Task.sleep(for: .seconds(0.8))
+                    try? await Task.sleep(for: .seconds(1.8))
                     Haptics.play(.medium)
                 }
             } else {
                 var up = disc.transform
                 up.translation = [0, 0.25, 0]
-                disc.move(to: up, relativeTo: platter, duration: 0.6, timingFunction: .easeIn)
+                disc.move(to: up, relativeTo: platter, duration: 1.4, timingFunction: .easeInOut)
                 Task { @MainActor [weak self] in
-                    try? await Task.sleep(for: .seconds(0.6))
+                    try? await Task.sleep(for: .seconds(1.4))
                     guard let self, !self.hasRecord else { return }
                     self.disc.isEnabled = false
                 }
@@ -260,7 +260,7 @@ final class TurntableCoordinator {
         let wasResting = armState.progress == nil
         armState = (progress, lifted)
         let angle: Float = progress.map { -30 - 12 * Float(min(max($0, 0), 1)) } ?? 0
-        let duration: TimeInterval = changed ? 1.2 : 0.5
+        let duration: TimeInterval = changed ? 2.6 : 0.5
         var t = armPivot.transform
         t.rotation = simd_quatf(angle: angle * .pi / 180, axis: [0, 1, 0])
         t.translation = [0.17, lifted ? 0.116 : 0.104, -0.10]
@@ -304,7 +304,7 @@ final class TurntableCoordinator {
         guard var t = introTime else { return }
         t += dt
         introTime = t
-        let total = 4.2
+        let total = 10.0
         let p = min(t / total, 1)
         let start = SIMD3<Float>(-0.05, 0.07, 0)
         if p < 0.28 {
@@ -318,7 +318,7 @@ final class TurntableCoordinator {
             // Giro completo attorno alla console, con piccole vibrazioni continue.
             let k = Float(ease((p - 0.28) / 0.54))
             placeCamera(azimuth: finalAzimuth + 360 * k, elevation: finalElevation, fov: finalFOV * 1.5, lookAt: target)
-            let step = Int(t / 0.12)
+            let step = Int(t / 0.16)
             if step != lastOrbitTick {
                 lastOrbitTick = step
                 Haptics.play(.tick)

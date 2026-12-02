@@ -98,13 +98,16 @@ struct SlowRoomView: View {
 
     /// Fine del giro della camera: la leva fa «pop» sul muro, poi si apre la cassa.
     private func introFinished() {
-        Haptics.play(.click)
-        withAnimation(.spring(response: 0.45, dampingFraction: 0.55)) { leverVisible = true }
         Task { @MainActor in
-            try? await Task.sleep(for: .seconds(0.45))
+            // Un respiro, poi la leva fa «pop» sul muro e si incastra.
+            try? await Task.sleep(for: .seconds(0.8))
+            Haptics.play(.click)
+            withAnimation(.spring(response: 0.8, dampingFraction: 0.55)) { leverVisible = true }
+            try? await Task.sleep(for: .seconds(0.9))
             Haptics.play(.heavy)
-            try? await Task.sleep(for: .seconds(0.6))
-            withAnimation(.easeInOut(duration: 1.0)) { slow.phase = .crate }
+            // Ancora un attimo sul giradischi vuoto, poi la visuale si ribalta sulla cassa.
+            try? await Task.sleep(for: .seconds(1.6))
+            withAnimation(.easeInOut(duration: 1.8)) { slow.phase = .crate }
         }
     }
 
@@ -114,7 +117,7 @@ struct SlowRoomView: View {
         guard let client = session.client else { return }
         Task {
             do {
-                withAnimation(.easeInOut(duration: 0.9)) {
+                withAnimation(.easeInOut(duration: 1.8)) {
                     // La visuale torna al giradischi mentre il disco arriva.
                     slowPhaseToTurntablePlaceholder()
                 }
@@ -144,8 +147,8 @@ struct SlowRoomView: View {
                 // removeRecord riporta alla cassa: la si fa apparire dopo che il disco è salito.
                 slow.phase = .turntable
                 Task { @MainActor in
-                    try? await Task.sleep(for: .seconds(0.7))
-                    withAnimation(.easeInOut(duration: 1.0)) { slow.phase = .crate }
+                    try? await Task.sleep(for: .seconds(1.6))
+                    withAnimation(.easeInOut(duration: 1.8)) { slow.phase = .crate }
                 }
             }
     }

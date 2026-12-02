@@ -84,6 +84,9 @@ struct MainTabView: View {
             }
         }
         .environment(slow)
+        .onChange(of: slow.isOpen) { _, open in
+            if !open { tab = .home }
+        }
         .fullScreenCover(isPresented: Binding(get: { player.showFullPlayer && !slow.isOpen },
                                               set: { player.showFullPlayer = $0 })) {
             NowPlayingView()

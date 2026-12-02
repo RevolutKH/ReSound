@@ -42,7 +42,7 @@ struct HomeView: View {
                         .padding(.horizontal, 20)
                     }
 
-                    SlowMixZone(revealed: $leverShown, onEnter: { splitY in
+                    SlowMixZone(revealed: $leverShown, leverKey: slow.isOpen, onEnter: { splitY in
                         // La Home si apre in due ante attorno alla leva e sotto c'è la sala.
                         Doors.open(splitAt: splitY)
                         slow.enter(player: player)
@@ -85,6 +85,13 @@ struct HomeView: View {
                     .presentationDragIndicator(.visible)
             }
             .refreshable { await load() }
+            .onChange(of: slow.isOpen) { _, open in
+                guard !open else { return }
+                // Si torna alla Home normale: i MIX al loro posto, la leva nascosta e pronta.
+                var quiet = Transaction()
+                quiet.disablesAnimations = true
+                withTransaction(quiet) { leverShown = false }
+            }
             .task {
                 if recent.isEmpty && newest.isEmpty && frequent.isEmpty {
                     await load()
