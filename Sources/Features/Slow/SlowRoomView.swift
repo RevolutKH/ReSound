@@ -30,6 +30,7 @@ struct SlowRoomView: View {
                            introToken: introToken,
                            onIntroFinished: introFinished)
                 .ignoresSafeArea()
+                .offset(x: showFader ? -60 : 0)
                 .gesture(removeGesture)
                 .accessibilityHidden(true)
 
@@ -200,16 +201,9 @@ struct SlowRoomView: View {
             .frame(height: 110)
             .clipped()
             .recessed(cornerRadius: 18)
+            .padding(.trailing, showFader ? 96 : 0)
 
             HStack(spacing: 22) {
-                HardKey(latched: showFader, accessibilityLabel: "Volume", action: {
-                    withAnimation(.spring(response: 0.4, dampingFraction: 0.75)) { showFader.toggle() }
-                }) {
-                    VStack(spacing: 4) {
-                        Text("VOL").font(.doto(10, black: true))
-                        LED(on: showFader, size: 5)
-                    }
-                }
                 HardKey(kind: .hot(.standard), haptic: .heavy,
                         accessibilityLabel: player.isPlaying ? "Pausa" : "Riproduci",
                         action: { player.togglePlayPause() }) {
@@ -220,11 +214,19 @@ struct SlowRoomView: View {
                     Image(systemName: "forward.end.fill")
                         .font(.system(size: 19, weight: .bold))
                 }
+                HardKey(latched: showFader, accessibilityLabel: "Volume", action: {
+                    withAnimation(.spring(response: 0.4, dampingFraction: 0.75)) { showFader.toggle() }
+                }) {
+                    VStack(spacing: 4) {
+                        Text("VOL").font(.doto(10, black: true))
+                        LED(on: showFader, size: 5)
+                    }
+                }
             }
-            .overlay(alignment: .bottomLeading) {
+            .overlay(alignment: .bottomTrailing) {
                 if showFader {
                     SlowFader(volume: volume)
-                        .offset(x: -6, y: -70)
+                        .offset(x: 8, y: -70)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
