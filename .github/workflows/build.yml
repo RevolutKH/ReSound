@@ -1,7 +1,7 @@
 # Compila Re:Sound su un Mac di GitHub e pubblica l'.ipa NON firmato.
 # Parte da solo a ogni modifica su "main", oppure a mano da Actions > Build IPA > Run workflow.
-# Sul ramo "1.2-beta" compila un'app separata, «Re:Sound β» (si installa accanto a quella normale),
-# e la pubblica nella pre-release "beta-1.2": la release "latest" non viene toccata.
+# Sul ramo "1.2-beta" compila «Re:Sound β», che sostituisce l'app installata (stesso identificativo),
+# e la pubblica nella pre-release "beta-1.2": la release "latest" resta la 1.1.02, per tornare indietro.
 # Quando pubblichi una Release (es. v1.1) dal sito di GitHub, compila e ci allega ReSound.ipa;
 # se la descrizione è vuota, la prende da docs/release-notes/<tag>.md.
 
@@ -34,7 +34,7 @@ jobs:
         run: |
           if [ "${{ github.ref_name }}" = "1.2-beta" ] && [ "${{ github.event_name }}" != "release" ]; then
             echo "IS_BETA=1" >> $GITHUB_ENV
-            echo "BUNDLE_ID=com.revolutkh.resound.beta" >> $GITHUB_ENV
+            echo "BUNDLE_ID=com.revolutkh.resound" >> $GITHUB_ENV
             echo "DISPLAY_NAME=Re:Sound β" >> $GITHUB_ENV
           else
             echo "IS_BETA=0" >> $GITHUB_ENV
@@ -118,7 +118,7 @@ jobs:
           printf '%s\n' \
             "Build di prova **${{ github.run_number }}** della versione **${VERSION}** (ramo 1.2-beta)." \
             "" \
-            "Si installa come app separata, **Re:Sound β**: la versione normale resta com'è." \
+            "Sostituisce l'app installata (i dati restano). Per tornare alla 1.1.02 basta installare l'.ipa della release **latest**." \
             "" \
             "**Installazione:** scarica \`ReSound.ipa\` qui sotto e aprilo con SideStore. Commit: ${{ github.sha }}" > notes.md
           gh release create beta-1.2 ReSound.ipa \

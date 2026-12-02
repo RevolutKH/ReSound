@@ -3,7 +3,7 @@
 Numerazione: **1.1.02** = versione 1.1, aggiornamento 02. Le ultime due cifre salgono a ogni aggiornamento; il secondo numero cambia con le novità grosse.
 
 ## 1.2.00 beta — in prova
-**Sala d'ascolto «Slow»**, per chi ascolta un disco dall'inizio alla fine. Si installa come app separata, «Re:Sound β».
+**Sala d'ascolto «Slow»**, per chi ascolta un disco dall'inizio alla fine. Sostituisce l'app installata; per tornare alla 1.1.02 c'è la release «latest».
 - **Viti e leva in Home**: i MIX ora stanno sopra il mini-lettore; tocchi le tre vitine a destra e al loro posto arriva la leva. Va alzata trascinandola: è dura, vibra sempre di più e poi scatta.
 - **La Home si apre in due** e sotto c'è la sala: la camera arriva dall'alto, fa un giro completo attorno al giradischi (con piccole vibrazioni) e si ferma.
 - **Giradischi in 3D**, costruito nell'app: piatto con strobo a LED, braccio che avanza con l'album, puntina che si alza in pausa.
