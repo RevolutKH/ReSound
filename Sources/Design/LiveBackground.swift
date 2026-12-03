@@ -37,11 +37,12 @@ struct LiveBackground: View {
     @State private var started = false
     @Environment(\.displayScale) private var displayScale
     @AppStorage(AppSettings.Keys.animations) private var animationsEnabled = true
+    @Environment(\.roomCovers) private var covered
 
     var body: some View {
         // Lento e morbido: segue solo l'interruttore "Animazioni" dell'app,
         // non "Riduci movimento" di iOS (che altrimenti lo fermava del tutto).
-        let animate = started && isPlaying && animationsEnabled
+        let animate = started && isPlaying && animationsEnabled && !covered
         let colors = LEDField.four(palette.colors)
         let grid = LEDField.Grid(scale: displayScale)
         GeometryReader { geo in

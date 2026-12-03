@@ -28,7 +28,9 @@ enum Doors {
             door.layer.shadowRadius = 18
             window.addSubview(door)
         }
-        if UIAccessibility.isReduceMotionEnabled {
+        // Segue l'interruttore "Animazioni" dell'app, non "Riduci movimento" di iOS
+        // (come lo sfondo a LED): le ante sono parte dell'esperienza.
+        if !AppSettings.animationsEnabled {
             UIView.animate(withDuration: 0.7, delay: 0.2, options: []) {
                 top.alpha = 0
                 bottom.alpha = 0
@@ -71,7 +73,7 @@ enum Doors {
             let split = min(max(y, 80), bounds.height - 80)
             let topRect = CGRect(x: 0, y: 0, width: bounds.width, height: split)
             let bottomRect = CGRect(x: 0, y: split, width: bounds.width, height: bounds.height - split)
-            guard !UIAccessibility.isReduceMotionEnabled,
+            guard AppSettings.animationsEnabled,
                   let top = root.resizableSnapshotView(from: topRect, afterScreenUpdates: true, withCapInsets: .zero),
                   let bottom = root.resizableSnapshotView(from: bottomRect, afterScreenUpdates: true, withCapInsets: .zero)
             else {

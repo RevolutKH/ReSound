@@ -16,7 +16,7 @@ struct SlowRoomView: View {
     @State private var busy = false
 
     // Leva: dov'è e quanto è grande (si muove nello spazio "room", cioè lo schermo intero).
-    private enum LeverPhase { case hidden, flying, onWall }
+    private enum LeverPhase { case hidden, onWall }
     @State private var leverPhase: LeverPhase = .hidden
     @State private var leverPos: CGPoint = .zero
     @State private var leverScale: CGFloat = 1
@@ -43,14 +43,8 @@ struct SlowRoomView: View {
         ZStack {
             Color(hex: 0x0A090D)
 
-            TurntableScene(director: director,
-                           spinning: hasRecord && player.isPlaying,
-                           armProgress: hasRecord ? albumProgress : nil,
-                           armLifted: !(hasRecord && player.isPlaying),
-                           volume: volume.volume,
-                           crateIndex: crateIndex,
-                           albums: slow.albums)
-                .offset(x: showFader ? -78 : 0)
+            RoomScene(director: director, volume: volume, hasRecord: hasRecord,
+                      crateIndex: crateIndex, albums: slow.albums, shift: showFader ? 78 : 0)
                 .accessibilityHidden(true)
 
             // Superficie per i gesti sulla scena (sopra i controlli in basso).
@@ -107,6 +101,7 @@ struct SlowRoomView: View {
                 guard let url = session.client?.coverArtURL(id: cover, size: 600) else { return nil }
                 return await ArtworkCache.shared.image(key: "\(cover)-600", url: url)
             }
+            director.coordinator?.refreshCovers()
             if let client = session.client { await slow.scan(client: client) }
         }
         .onAppear(perform: appear)
@@ -132,8 +127,8 @@ struct SlowRoomView: View {
             Task { @MainActor in
                 // Aspetta che la scena sia pronta, poi la macro sulla leva e il giro.
                 try? await Task.sleep(for: .seconds(0.05))
-                director.coordinator?.startIntro(leverScreenY: slow.entryLeverY) { point, size in
-                    popLever(from: point, apparentSize: size)
+                director.coordinator?.startIntro(leverScreenY: slow.entryLeverY) {
+                    popLever()
                 }
             }
         } else {
@@ -153,41 +148,27 @@ struct SlowRoomView: View {
         }
     }
 
-    /// La leva fa «pop» fuori dal giradischi, resta sospesa, vola al muro e si incastra («pop»).
-    private func popLever(from point: CGPoint, apparentSize: CGFloat) {
-        leverPos = point
-        leverScale = apparentSize / 80
-        leverPhase = .flying
-        director.coordinator?.setLeverVisible(false)
+    /// La leva salta fuori dal giradischi in 3D (ancora in assonometria), resta sospesa,
+    /// ruota verso di te e vola al muro; lì la prende la leva dell'interfaccia, che si incastra con un «pop».
+    private func popLever() {
+        guard let coordinator = director.coordinator else { return }
         Task { @MainActor in
-            try? await Task.sleep(for: .seconds(0.05))
-            // Pop fuori.
-            Haptics.play(.click)
-            withAnimation(.spring(response: 0.28, dampingFraction: 0.55)) {
-                leverPos = CGPoint(x: point.x, y: point.y - 70)
-                leverScale = 0.72
-            }
-            try? await Task.sleep(for: .seconds(0.35))
-            // Sospesa: galleggia un attimo, intanto compare l'incavo sul muro.
-            withAnimation(.easeInOut(duration: 0.45)) { leverPos.y -= 7; socketVisible = true }
-            try? await Task.sleep(for: .seconds(0.45))
-            withAnimation(.easeInOut(duration: 0.45)) { leverPos.y += 5 }
-            try? await Task.sleep(for: .seconds(0.45))
-            // Vola al muro, un po' più grande, come se fosse davanti.
-            withAnimation(.easeIn(duration: 0.42)) {
-                leverPos = wallCenter
-                leverScale = 1.12
-            }
-            try? await Task.sleep(for: .seconds(0.42))
-            // Pop dentro l'incavo.
-            Haptics.play(.heavy)
-            withAnimation(.spring(response: 0.22, dampingFraction: 0.5)) { leverScale = 1 }
+            try? await Task.sleep(for: .seconds(0.5))
+            withAnimation(.easeOut(duration: 0.4)) { socketVisible = true }
+        }
+        coordinator.popLever(toScreen: wallCenter, apparentSize: 80 * 1.12) {
+            leverPos = wallCenter
+            leverScale = 1.12
             leverPhase = .onWall
-            // Un respiro sul giradischi vuoto, poi la camera va sulla cassa.
-            try? await Task.sleep(for: .seconds(1.2))
-            director.coordinator?.showCrate(duration: 1.6)
-            try? await Task.sleep(for: .seconds(1.2))
-            withAnimation(.easeOut(duration: 0.5)) { slow.phase = .crate }
+            Haptics.play(.heavy)
+            withAnimation(.spring(response: 0.24, dampingFraction: 0.45)) { leverScale = 1 }
+            Task { @MainActor in
+                // Un respiro sul giradischi vuoto, poi la camera va sulla cassa.
+                try? await Task.sleep(for: .seconds(1.1))
+                director.coordinator?.showCrate(duration: 1.6)
+                try? await Task.sleep(for: .seconds(1.2))
+                withAnimation(.easeOut(duration: 0.5)) { slow.phase = .crate }
+            }
         }
     }
 
@@ -298,15 +279,6 @@ struct SlowRoomView: View {
                 try? await Task.sleep(for: .seconds(0.06))
             }
         }
-    }
-
-    /// Avanzamento nell'album intero (per la posizione del braccio).
-    private var albumProgress: Double {
-        let durations = player.queue.map { Double($0.duration ?? 0) }
-        let total = durations.reduce(0, +)
-        guard total > 0, let index = player.currentIndex else { return 0 }
-        let before = durations.prefix(index).reduce(0, +)
-        return min(max((before + player.currentTime) / total, 0), 1)
     }
 
     // MARK: - Interfaccia
@@ -426,11 +398,41 @@ struct SlowRoomView: View {
                     slow.leave(player: player)
                 }
             }
-            .allowsHitTesting(leverPhase == .onWall)
             .scaleEffect(leverScale)
-            .shadow(color: .black.opacity(leverPhase == .flying ? 0.55 : 0), radius: 14, y: 18)
             .position(leverPos)
         }
+    }
+}
+
+/// La scena 3D da sola: è l'unica parte che si ridisegna mentre il brano avanza
+/// (il braccio segue l'album), così il resto della sala resta fermo e il telefono non lavora per niente.
+private struct RoomScene: View {
+    let director: RoomDirector
+    let volume: VolumeController
+    let hasRecord: Bool
+    let crateIndex: Int
+    let albums: [SlowAlbum]
+    let shift: CGFloat
+    @Environment(PlayerController.self) private var player
+
+    var body: some View {
+        TurntableScene(director: director,
+                       spinning: hasRecord && player.isPlaying,
+                       armProgress: hasRecord ? albumProgress : nil,
+                       armLifted: !(hasRecord && player.isPlaying),
+                       volume: volume.volume,
+                       crateIndex: crateIndex,
+                       albums: albums,
+                       shift: shift)
+    }
+
+    /// Avanzamento nell'album intero (per la posizione del braccio).
+    private var albumProgress: Double {
+        let durations = player.queue.map { Double($0.duration ?? 0) }
+        let total = durations.reduce(0, +)
+        guard total > 0, let index = player.currentIndex else { return 0 }
+        let before = durations.prefix(index).reduce(0, +)
+        return min(max((before + player.currentTime) / total, 0), 1)
     }
 }
 

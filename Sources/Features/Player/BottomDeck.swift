@@ -210,9 +210,10 @@ struct ProgressLEDs: View {
     var isPlaying: Bool
     var pulse: () -> Double
     private let count = 24
+    @Environment(\.roomCovers) private var covered
 
     var body: some View {
-        TimelineView(.animation(paused: !isPlaying)) { _ in
+        TimelineView(.animation(paused: !isPlaying || covered)) { _ in
             let beat = isPlaying ? pulse() : 0
             let lit = Int((progress * Double(count)).rounded(.down))
             HStack(spacing: 2) {

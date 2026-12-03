@@ -14,6 +14,14 @@ Numerazione: **1.1.02** = versione 1.1, aggiornamento 02. Le ultime due cifre sa
 - La sala resta aperta anche chiudendo l'app o dopo una chiamata. Per uscire si abbassa la leva sul muro.
 - Richiede iOS 18.
 
+**Beta 2**
+- **Meno calore**: sotto la sala la Home si ferma (sfondo a LED e mini-player non lavorano più di nascosto); i LED del giradischi sono pochi oggetti invece di centinaia; la cassa ricicla una trentina di dischi invece di costruirli tutti; in memoria restano solo le ultime copertine.
+- **Le ante si aprono davvero** anche con «Riduci movimento» attivo (seguono l'interruttore Animazioni dell'app).
+- **La leva salta fuori in 3D**, in assonometria, resta sospesa, ruota verso di te e vola nell'incavo sul muro, dove si incastra con un «pop».
+- **Cassa**: le copertine compaiono subito; i dischi sfogliati si appoggiano al fronte della cassa invece di attraversarlo; i dorsi hanno colori diversi.
+- **Scelta del disco** più leggibile: la busta si presenta senza coprire lo schermo, il vinile sfila a metà, si mette piatto e poi va sul piatto. Il vinile ora è nero; la busta dietro al giradischi è più inclinata e girata verso di te.
+- **Volume**: la scena scivola a sinistra senza lasciare la striscia nera a destra.
+
 ## 1.1.02 — dicembre 2026
 - **Impostazioni riordinate** in cinque sezioni (Profilo, Suono, Vibrazioni e schermo, Memoria, Info), con tasti in alto che portano dritti alla sezione.
 - **Forza delle vibrazioni**: OFF, leggere, medie o forti, con il tasto PROVA per sentirle.

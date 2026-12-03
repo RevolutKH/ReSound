@@ -77,6 +77,9 @@ struct MainTabView: View {
                             .allowsHitTesting(false)
                     }
             }
+            // Sotto la sala l'app resta ferma e invisibile: niente lavoro inutile.
+            .environment(\.roomCovers, slow.isOpen)
+            .opacity(slow.isOpen ? 0 : 1)
 
             if slow.isOpen {
                 SlowRoomView()

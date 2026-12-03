@@ -279,3 +279,16 @@ final class SlowRoom {
         }
     }
 }
+
+/// Vero quando la sala d'ascolto copre l'app: le animazioni che stanno sotto si fermano
+/// (non si vedono e scalderebbero il telefono per niente).
+private struct RoomCoversKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var roomCovers: Bool {
+        get { self[RoomCoversKey.self] }
+        set { self[RoomCoversKey.self] = newValue }
+    }
+}

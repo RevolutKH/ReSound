@@ -5,6 +5,10 @@ import UIKit
 
 /// La stanza d'ascolto in 3D: giradischi, leva montata sulla piastra, cassa dei dischi.
 /// Tutto costruito in codice con forme semplici, a misure vere (metri).
+///
+/// Per non scaldare il telefono: i tanti LED sono pochi oggetti (una forma unica per gruppo),
+/// la cassa usa solo una trentina di dischi "veri" che si riciclano mentre sfogli,
+/// le copertine caricate sono poche e la scena si muove solo quando serve.
 struct TurntableScene: UIViewRepresentable {
     let director: RoomDirector
     /// Il piatto gira (sta suonando).
@@ -18,13 +22,18 @@ struct TurntableScene: UIViewRepresentable {
     /// Disco corrente nella cassa.
     var crateIndex: Int
     var albums: [SlowAlbum]
+    /// Di quanti punti la scena scivola a sinistra (quando compare il cursore del volume).
+    var shift: CGFloat = 0
 
     func makeCoordinator() -> RoomCoordinator { RoomCoordinator() }
 
     func makeUIView(context: Context) -> ARView {
         let view = ARView(frame: .zero, cameraMode: .nonAR, automaticallyConfigureSession: false)
         view.environment.background = .color(UIColor(red: 0.04, green: 0.035, blue: 0.05, alpha: 1))
-        view.renderOptions.insert(.disableMotionBlur)
+        // Effetti che qui non servono e costano batteria.
+        view.renderOptions.formUnion([.disableMotionBlur, .disableDepthOfField, .disableCameraGrain,
+                                      .disableGroundingShadows, .disableAREnvironmentLighting, .disableHDR])
+        context.coordinator.director = director
         context.coordinator.build(in: view)
         director.coordinator = context.coordinator
         return view
@@ -33,16 +42,17 @@ struct TurntableScene: UIViewRepresentable {
     func updateUIView(_ view: ARView, context: Context) {
         let c = context.coordinator
         director.coordinator = c
-        c.coverLoader = director.coverLoader
         c.spinning = spinning
         c.setArm(progress: armProgress, lifted: armLifted)
         c.setVolume(volume)
         c.setAlbums(albums)
         c.setCrateIndex(crateIndex)
+        c.setShift(points: shift)
     }
 
     static func dismantleUIView(_ view: ARView, coordinator: RoomCoordinator) {
         coordinator.stop()
+        view.scene.anchors.removeAll()
     }
 }
 
@@ -75,10 +85,31 @@ private struct CameraMove {
     let turns: Float
 }
 
+/// Un disco della cassa: busta (con il colore del suo dorso) e copertina davanti.
+@MainActor
+private final class RecordSlot {
+    let hinge = Entity()
+    let sleeve = ModelEntity()
+    let cover = ModelEntity()
+    var index = -1
+    var coverKey: String?
+
+    init(sleeveMesh: MeshResource, coverMesh: MeshResource) {
+        sleeve.model = ModelComponent(mesh: sleeveMesh, materials: [])
+        sleeve.position = [0, 0.1575, 0]
+        hinge.addChild(sleeve)
+        cover.model = ModelComponent(mesh: coverMesh, materials: [])
+        cover.position = [0, 0.1575, 0.0016]
+        cover.isEnabled = false
+        hinge.addChild(cover)
+        hinge.isEnabled = false
+    }
+}
+
 @MainActor
 final class RoomCoordinator {
     var spinning = false
-    var coverLoader: ((String) async -> UIImage?)?
+    weak var director: RoomDirector?
 
     private weak var view: ARView?
     private let anchor = AnchorEntity(world: .zero)
@@ -89,7 +120,8 @@ final class RoomCoordinator {
     private let armPivot = Entity()
     private let lever = Entity()
     private let leverPivot = Entity()
-    private var leverLEDs: [ModelEntity] = []
+    private let leverLEDs = ModelEntity()
+    private var leverHome = Transform()
     private let faderKnob = ModelEntity()
     private let crate = Entity()
     private let flyDisc = Entity()
@@ -107,23 +139,36 @@ final class RoomCoordinator {
     private var cameraMove: CameraMove?
     private var clock: Double = 0
     private var orbitTicking = false
+    private var shift: Float = 0
+    private var shiftTarget: Float = 0
 
     // Cassa
     private let crateCenter = SIMD3<Float>(0.02, 0, 0.66)
+    private let flippedVisible = 6
+    private let standingVisible = 26
     private var albums: [SlowAlbum] = []
-    private var records: [Entity] = []
-    private var recordCovers: [ModelEntity] = []
-    private var detached: Set<Int> = []
+    private var slots: [RecordSlot] = []
     private var crateIndex = 0
-    private var loadedCovers: Set<Int> = []
-    private var textureCache: [String: TextureResource] = [:]
+    private var crateSettled = true
+    private var sleeveMaterials: [SimpleMaterial] = []
 
-    // Disco sul piatto e busta dietro al giradischi
+    // Copertine: poche in memoria, le ultime usate.
+    private var textureCache: [String: TextureResource] = [:]
+    private var textureOrder: [String] = []
+    private var loading: Set<String> = []
+    private let textureLimit = 24
+
+    // Disco scelto: la sua busta esce dalla cassa e va dietro al giradischi.
+    private var picked: RecordSlot!
+    private var pickedIndex: Int?
     private var onPlatter: Int?
-    private let sleeveRestPosition = SIMD3<Float>(-0.03, 0, -0.24)
+    private var restPose: Transform {
+        let rotation = simd_quatf(angle: 18 * .pi / 180, axis: [0, 1, 0]) * simd_quatf(angle: -16 * .pi / 180, axis: [1, 0, 0])
+        return Transform(scale: .one, rotation: rotation, translation: [-0.07, 0, -0.235])
+    }
 
     fileprivate static let turntablePose = CameraPose(target: [0.07, -0.02, 0.07], azimuth: 38, elevation: 33, fov: 11)
-    fileprivate var cratePose: CameraPose { CameraPose(target: crateCenter + [0, 0.11, 0.03], azimuth: 0, elevation: 58, fov: 13) }
+    fileprivate var cratePose: CameraPose { CameraPose(target: crateCenter + [0, 0.1, 0.035], azimuth: 0, elevation: 60, fov: 14.5) }
 
     // Leva sulla piastra, vicino all'angolo anteriore destro.
     private let leverBase = SIMD3<Float>(0.115, 0.067, 0.112)
@@ -143,7 +188,7 @@ final class RoomCoordinator {
         let sun = DirectionalLight()
         sun.light.intensity = 2600
         sun.light.color = UIColor(red: 1, green: 0.95, blue: 0.9, alpha: 1)
-        sun.shadow = DirectionalLightComponent.Shadow(maximumDistance: 3, depthBias: 2)
+        sun.shadow = DirectionalLightComponent.Shadow(maximumDistance: 2, depthBias: 2)
         sun.look(at: .zero, from: [-0.6, 1.4, 0.9], relativeTo: nil)
         anchor.addChild(sun)
 
@@ -168,7 +213,7 @@ final class RoomCoordinator {
         anchor.addChild(makeTurntable())
         crate.position = crateCenter
         anchor.addChild(crate)
-        buildCrateBox()
+        buildCrate()
         buildFlyDisc()
 
         updates = view.scene.subscribe(to: SceneEvents.Update.self) { [weak self] event in
@@ -179,13 +224,29 @@ final class RoomCoordinator {
     func stop() {
         updates?.cancel()
         updates = nil
+        cameraMove = nil
+        orbitTicking = false
     }
 
     private static let graphite = SimpleMaterial(color: UIColor(red: 0.10, green: 0.09, blue: 0.12, alpha: 1), roughness: 0.55, isMetallic: false)
     private static let plateMat = SimpleMaterial(color: UIColor(red: 0.18, green: 0.16, blue: 0.20, alpha: 1), roughness: 0.32, isMetallic: true)
     private static let alu = SimpleMaterial(color: UIColor(red: 0.74, green: 0.72, blue: 0.76, alpha: 1), roughness: 0.22, isMetallic: true)
     private static let chrome = SimpleMaterial(color: .white, roughness: 0.06, isMetallic: true)
-    private static let vinyl = SimpleMaterial(color: UIColor(red: 0.04, green: 0.035, blue: 0.045, alpha: 1), roughness: 0.18, isMetallic: false)
+    /// Vinile nero, poco lucido: non deve sembrare grigio sotto le luci.
+    private static let vinyl: PhysicallyBasedMaterial = {
+        var m = PhysicallyBasedMaterial()
+        m.baseColor = .init(tint: UIColor(red: 0.012, green: 0.011, blue: 0.014, alpha: 1))
+        m.roughness = .init(floatLiteral: 0.55)
+        m.metallic = .init(floatLiteral: 0)
+        m.specular = .init(floatLiteral: 0.18)
+        return m
+    }()
+    private static let groove: PhysicallyBasedMaterial = {
+        var m = RoomCoordinator.vinyl
+        m.baseColor = .init(tint: UIColor(red: 0.045, green: 0.042, blue: 0.05, alpha: 1))
+        m.roughness = .init(floatLiteral: 0.35)
+        return m
+    }()
     private static let ledOn = UnlitMaterial(color: UIColor(red: 1, green: 0.48, blue: 0.24, alpha: 1))
     private static let ledOff = UnlitMaterial(color: UIColor(red: 0.23, green: 0.2, blue: 0.25, alpha: 1))
     private static let green = UnlitMaterial(color: UIColor(red: 0.29, green: 0.87, blue: 0.5, alpha: 1))
@@ -196,6 +257,36 @@ final class RoomCoordinator {
         entity.position = position
         parent.addChild(entity)
         return entity
+    }
+
+    /// Tanti piccoli parallelepipedi uniti in una sola forma: un solo oggetto da disegnare invece di cento.
+    private static func boxes(at centers: [SIMD3<Float>], size: SIMD3<Float>) -> MeshResource {
+        var positions: [SIMD3<Float>] = []
+        var normals: [SIMD3<Float>] = []
+        var indices: [UInt32] = []
+        let h = size / 2
+        // normale, asse u, asse v (u × v = normale: facce rivolte verso l'esterno).
+        let faces: [(SIMD3<Float>, SIMD3<Float>, SIMD3<Float>)] = [
+            ([1, 0, 0], [0, 1, 0], [0, 0, 1]), ([-1, 0, 0], [0, 0, 1], [0, 1, 0]),
+            ([0, 1, 0], [0, 0, 1], [1, 0, 0]), ([0, -1, 0], [1, 0, 0], [0, 0, 1]),
+            ([0, 0, 1], [1, 0, 0], [0, 1, 0]), ([0, 0, -1], [0, 1, 0], [1, 0, 0])
+        ]
+        for c in centers {
+            for (n, u, v) in faces {
+                let base = UInt32(positions.count)
+                let mid = c + n * h
+                let du = u * h
+                let dv = v * h
+                positions += [mid - du - dv, mid + du - dv, mid + du + dv, mid - du + dv]
+                normals += [n, n, n, n]
+                indices += [base, base + 1, base + 2, base, base + 2, base + 3]
+            }
+        }
+        var descriptor = MeshDescriptor(name: "boxes")
+        descriptor.positions = MeshBuffers.Positions(positions)
+        descriptor.normals = MeshBuffers.Normals(normals)
+        descriptor.primitives = .triangles(indices)
+        return (try? MeshResource.generate(from: [descriptor])) ?? .generateBox(size: size)
     }
 
     private func makeTurntable() -> Entity {
@@ -210,22 +301,23 @@ final class RoomCoordinator {
         add(.generateBox(width: 0.44, height: 0.045, depth: 0.34, cornerRadius: 0.006), Self.graphite, at: [0, 0.0375, 0], to: root)
         add(.generateBox(width: 0.44, height: 0.007, depth: 0.34, cornerRadius: 0.003), Self.plateMat, at: [0, 0.0635, 0], to: root)
         // Linea LED frontale, a puntini.
-        let dotMesh = MeshResource.generateBox(size: 0.0028)
+        var front: [SIMD3<Float>] = []
         var x: Float = -0.19
         while x < 0.06 {
-            add(dotMesh, Self.ledOn, at: [x, 0.045, 0.1702], to: root)
+            front.append([x, 0.045, 0.1702])
             x += 0.008
         }
+        add(Self.boxes(at: front, size: [0.0028, 0.0028, 0.0028]), Self.ledOn, at: .zero, to: root)
 
         // Piatto con strobo, tappetino, disco, etichetta, perno.
         platter.position = [-0.05, 0.067, 0]
         root.addChild(platter)
         add(.generateCylinder(height: 0.018, radius: 0.15), Self.alu, at: [0, 0.009, 0], to: platter)
-        let strobe = MeshResource.generateBox(size: 0.0024)
-        for i in 0..<120 {
+        let strobe = (0..<120).map { i -> SIMD3<Float> in
             let a = Float(i) / 120 * 2 * .pi
-            add(strobe, Self.ledOn, at: [cos(a) * 0.1505, 0.013, sin(a) * 0.1505], to: platter)
+            return [cos(a) * 0.1505, 0.013, sin(a) * 0.1505]
         }
+        add(Self.boxes(at: strobe, size: [0.0024, 0.0024, 0.0024]), Self.ledOn, at: .zero, to: platter)
         add(.generateCylinder(height: 0.002, radius: 0.146), felt, at: [0, 0.019, 0], to: platter)
         disc.position = [0, 0.021, 0]
         platter.addChild(disc)
@@ -266,10 +358,8 @@ final class RoomCoordinator {
         // Cursore del volume, come quello dei giradischi da DJ.
         add(.generateBox(width: 0.007, height: 0.0012, depth: 0.1, cornerRadius: 0.0005),
             UnlitMaterial(color: UIColor(red: 0.02, green: 0.02, blue: 0.025, alpha: 1)), at: [0.205, 0.0672, 0.035], to: root)
-        for i in 0...10 {
-            add(.generateBox(width: 0.005, height: 0.0008, depth: 0.0008), Self.alu,
-                at: [0.196, 0.0672, -0.015 + Float(i) * 0.01], to: root)
-        }
+        let ticks = (0...10).map { i -> SIMD3<Float> in [0.196, 0.0672, -0.015 + Float(i) * 0.01] }
+        add(Self.boxes(at: ticks, size: [0.005, 0.0008, 0.0008]), Self.alu, at: .zero, to: root)
         faderKnob.model = ModelComponent(mesh: .generateBox(width: 0.016, height: 0.008, depth: 0.011, cornerRadius: 0.0015),
                                          materials: [Self.alu])
         faderKnob.position = [0.205, 0.0715, 0.035]
@@ -282,15 +372,13 @@ final class RoomCoordinator {
 
         buildLever()
         root.addChild(lever)
-        armPivot.orientation = simd_quatf(angle: 0, axis: [0, 1, 0])
         return root
     }
 
     private func buildDisc(in parent: Entity, label: ModelEntity) {
         add(.generateCylinder(height: 0.002, radius: 0.1435), Self.vinyl, at: [0, 0.001, 0], to: parent)
-        let ring = SimpleMaterial(color: UIColor(red: 0.09, green: 0.085, blue: 0.1, alpha: 1), roughness: 0.3, isMetallic: false)
         for r: Float in [0.128, 0.105, 0.082] {
-            add(.generateCylinder(height: 0.0021, radius: r), ring, at: [0, 0.001, 0], to: parent)
+            add(.generateCylinder(height: 0.0021, radius: r), Self.groove, at: [0, 0.001, 0], to: parent)
             add(.generateCylinder(height: 0.0022, radius: r - 0.0012), Self.vinyl, at: [0, 0.001, 0], to: parent)
         }
         label.model = ModelComponent(mesh: .generatePlane(width: 0.096, depth: 0.096, cornerRadius: 0.048),
@@ -304,19 +392,17 @@ final class RoomCoordinator {
         lever.position = leverBase
         add(.generateBox(width: 0.036, height: 0.012, depth: 0.036, cornerRadius: 0.008), Self.graphite, at: [0, 0.006, 0], to: lever)
         // LED a puntini lungo un quadrato.
-        let dot = MeshResource.generateSphere(radius: 0.0008)
         let half: Float = 0.0125
-        var points: [SIMD2<Float>] = []
+        var points: [SIMD3<Float>] = []
         for i in 0..<7 {
             let t = -half + Float(i) / 6 * (2 * half)
-            points.append([t, -half - 0.001])
-            points.append([t, half + 0.001])
-            points.append([-half - 0.001, t])
-            points.append([half + 0.001, t])
+            points.append([t, 0.0121, -half - 0.001])
+            points.append([t, 0.0121, half + 0.001])
+            points.append([-half - 0.001, 0.0121, t])
+            points.append([half + 0.001, 0.0121, t])
         }
-        for p in points {
-            leverLEDs.append(add(dot, Self.ledOff, at: [p.x, 0.0121, p.y], to: lever))
-        }
+        leverLEDs.model = ModelComponent(mesh: Self.boxes(at: points, size: [0.0016, 0.0016, 0.0016]), materials: [Self.ledOff])
+        lever.addChild(leverLEDs)
         add(.generateCylinder(height: 0.0015, radius: 0.0085), Self.chrome, at: [0, 0.0128, 0], to: lever)
         add(.generateCylinder(height: 0.003, radius: 0.0066), Self.alu, at: [0, 0.015, 0], to: lever)
         add(.generateCylinder(height: 0.006, radius: 0.0042), Self.chrome, at: [0, 0.0195, 0], to: lever)
@@ -328,6 +414,7 @@ final class RoomCoordinator {
         add(.generateCylinder(height: 0.005, radius: 0.0014), Self.chrome, at: [0, 0.011, 0], to: leverPivot)
         add(.generateCylinder(height: 0.003, radius: 0.0017), Self.chrome, at: [0, 0.0145, 0], to: leverPivot)
         add(.generateSphere(radius: 0.0017), Self.chrome, at: [0, 0.016, 0], to: leverPivot)
+        leverHome = lever.transform
         setLever(up: false, animated: false)
     }
 
@@ -341,16 +428,68 @@ final class RoomCoordinator {
         } else {
             leverPivot.transform = t
         }
-        for led in leverLEDs { led.model?.materials = [up ? Self.ledOn : Self.ledOff] }
+        leverLEDs.model?.materials = [up ? Self.ledOn : Self.ledOff]
     }
 
     func setLeverVisible(_ visible: Bool) {
         lever.isEnabled = visible
     }
 
+    /// La leva salta fuori dalla piastra (ancora in assonometria), resta sospesa un attimo,
+    /// poi ruota verso di te e vola fino all'incavo sul muro. `arrived` arriva quando è lì:
+    /// da quel momento la sostituisce la leva dell'interfaccia, che fa il «pop» dentro l'incavo.
+    func popLever(toScreen point: CGPoint, apparentSize: CGFloat, arrived: @escaping () -> Void) {
+        guard let view else { arrived(); return }
+        lever.isEnabled = true
+        setLever(up: true, animated: false)
+        let home = leverHome
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            // Pop: fuori dalla piastra, con un piccolo rimbalzo.
+            var out = home
+            out.translation += [0, 0.034, 0]
+            self.lever.move(to: out, relativeTo: self.lever.parent, duration: 0.16, timingFunction: .easeOut)
+            Haptics.play(.click)
+            try? await Task.sleep(for: .seconds(0.16))
+            var settle = home
+            settle.translation += [0, 0.026, 0]
+            self.lever.move(to: settle, relativeTo: self.lever.parent, duration: 0.14, timingFunction: .easeInOut)
+            try? await Task.sleep(for: .seconds(0.2))
+            // Sospesa: galleggia piano.
+            var high = home
+            high.translation += [0, 0.031, 0]
+            self.lever.move(to: high, relativeTo: self.lever.parent, duration: 0.45, timingFunction: .easeInOut)
+            try? await Task.sleep(for: .seconds(0.45))
+            self.lever.move(to: settle, relativeTo: self.lever.parent, duration: 0.45, timingFunction: .easeInOut)
+            try? await Task.sleep(for: .seconds(0.45))
+
+            // Ruota verso di te e vola al muro: la faccia del tasto guarda la camera
+            // e la sua base appare grande quanto la leva dell'interfaccia.
+            guard let ray = view.ray(through: point) else {
+                self.lever.isEnabled = false
+                arrived()
+                return
+            }
+            let height = max(Float(view.bounds.height), 1)
+            let fov = self.camera.camera.fieldOfViewInDegrees * .pi / 180
+            let depth = 0.036 * height / (max(Float(apparentSize), 1) * 2 * tan(fov / 2))
+            let rotation = self.camera.orientation(relativeTo: nil) * simd_quatf(angle: .pi / 2, axis: [1, 0, 0])
+            let top = ray.origin + simd_normalize(ray.direction) * depth
+            let destination = Transform(scale: .one, rotation: rotation, translation: top - rotation.act([0, 0.012, 0]))
+            self.lever.move(to: destination, relativeTo: nil, duration: 0.6, timingFunction: .easeInOut)
+            Haptics.play(.swipe)
+            try? await Task.sleep(for: .seconds(0.6))
+            arrived()
+            // Un fotogramma dopo, quella 3D sparisce e torna al suo posto (nascosta).
+            try? await Task.sleep(for: .seconds(0.05))
+            self.lever.isEnabled = false
+            self.lever.transform = home
+        }
+    }
+
     // MARK: - Cassa
 
-    private func buildCrateBox() {
+    private func buildCrate() {
         let wood = SimpleMaterial(color: UIColor(red: 0.16, green: 0.14, blue: 0.18, alpha: 1), roughness: 0.7, isMetallic: false)
         let inner = SimpleMaterial(color: UIColor(red: 0.07, green: 0.06, blue: 0.08, alpha: 1), roughness: 0.9, isMetallic: false)
         add(.generateBox(width: 0.37, height: 0.012, depth: 0.37, cornerRadius: 0.004), inner, at: [0, 0.006, 0], to: crate)
@@ -359,101 +498,223 @@ final class RoomCoordinator {
         add(.generateBox(width: 0.012, height: 0.2, depth: 0.37, cornerRadius: 0.004), wood, at: [-0.179, 0.1, 0], to: crate)
         add(.generateBox(width: 0.012, height: 0.2, depth: 0.37, cornerRadius: 0.004), wood, at: [0.179, 0.1, 0], to: crate)
         // Striscia LED a puntini sul fronte.
-        let dot = MeshResource.generateSphere(radius: 0.0016)
+        var dots: [SIMD3<Float>] = []
         var x: Float = -0.15
         while x <= 0.15 {
-            add(dot, Self.ledOn, at: [x, 0.11, 0.1855], to: crate)
+            dots.append([x, 0.11, 0.1855])
             x += 0.01
         }
+        add(Self.boxes(at: dots, size: [0.0028, 0.0028, 0.0028]), Self.ledOn, at: .zero, to: crate)
+
+        // Colori dei dorsi delle buste: dall'alto i dischi non sono tutti uguali.
+        let tints: [(CGFloat, CGFloat, CGFloat)] = [
+            (0.82, 0.78, 0.72), (0.90, 0.89, 0.86), (0.07, 0.07, 0.08), (0.17, 0.16, 0.18),
+            (0.55, 0.42, 0.30), (0.42, 0.14, 0.12), (0.13, 0.17, 0.28), (0.31, 0.32, 0.21)
+        ]
+        sleeveMaterials = tints.map { SimpleMaterial(color: UIColor(red: $0.0, green: $0.1, blue: $0.2, alpha: 1), roughness: 0.85, isMetallic: false) }
+
+        let sleeveMesh = MeshResource.generateBox(width: 0.315, height: 0.315, depth: 0.003, cornerRadius: 0.001)
+        let coverMesh = MeshResource.generatePlane(width: 0.31, height: 0.31)
+        for _ in 0..<(flippedVisible + standingVisible) {
+            let slot = RecordSlot(sleeveMesh: sleeveMesh, coverMesh: coverMesh)
+            crate.addChild(slot.hinge)
+            slots.append(slot)
+        }
+        picked = RecordSlot(sleeveMesh: sleeveMesh, coverMesh: coverMesh)
+        anchor.addChild(picked.hinge)
+    }
+
+    private func sleeveMaterial(for index: Int) -> SimpleMaterial {
+        guard albums.indices.contains(index), !sleeveMaterials.isEmpty else { return Self.graphite }
+        // Sempre lo stesso colore per lo stesso album (anche dopo un riavvio).
+        let sum = albums[index].id.unicodeScalars.reduce(UInt32(7)) { ($0 &* 31) &+ $1.value }
+        return sleeveMaterials[Int(sum % UInt32(sleeveMaterials.count))]
     }
 
     func setAlbums(_ list: [SlowAlbum]) {
-        guard list.map(\.id) != albums.map(\.id) else { return }
+        // Confronto veloce: viene chiamato spesso.
+        let same = list.count == albums.count && list.first?.id == albums.first?.id
+            && list.last?.id == albums.last?.id && list[safe: list.count / 2]?.id == albums[safe: albums.count / 2]?.id
+        guard !same else { return }
         albums = list
-        for record in records { record.removeFromParent() }
-        records = []
-        recordCovers = []
-        loadedCovers = []
-        detached = []
-        onPlatter = nil
-        let sleeveMesh = MeshResource.generateBox(width: 0.315, height: 0.315, depth: 0.003, cornerRadius: 0.001)
-        let coverMesh = MeshResource.generatePlane(width: 0.31, height: 0.31)
-        let card = SimpleMaterial(color: UIColor(red: 0.78, green: 0.74, blue: 0.68, alpha: 1), roughness: 0.9, isMetallic: false)
-        let back = SimpleMaterial(color: UIColor(red: 0.12, green: 0.11, blue: 0.13, alpha: 1), roughness: 0.85, isMetallic: false)
-        let blank = SimpleMaterial(color: UIColor(red: 0.2, green: 0.18, blue: 0.22, alpha: 1), roughness: 0.8, isMetallic: false)
-        for _ in list.indices {
-            let hinge = Entity()
-            add(sleeveMesh, card, at: [0, 0.1575, 0], to: hinge)
-            let cover = add(coverMesh, blank, at: [0, 0.1575, 0.0016], to: hinge)
-            let backFace = add(coverMesh, back, at: [0, 0.1575, -0.0016], to: hinge)
-            backFace.orientation = simd_quatf(angle: .pi, axis: [0, 1, 0])
-            hinge.isEnabled = false
-            crate.addChild(hinge)
-            records.append(hinge)
-            recordCovers.append(cover)
-        }
         crateIndex = min(crateIndex, max(list.count - 1, 0))
-        layoutCrate(immediate: true)
+        if let index = pickedIndex, !list.indices.contains(index) { pickedIndex = nil }
+        for slot in slots { slot.index = -1 }
+        assignSlots(immediate: true)
     }
 
     func setCrateIndex(_ index: Int) {
         guard index != crateIndex, albums.indices.contains(index) else { return }
         crateIndex = index
-        loadCovers()
+        assignSlots(immediate: false)
     }
 
-    /// Dove sta ogni disco: quelli già sfogliati sono ribaltati in avanti, gli altri in piedi dietro.
-    private func crateTarget(_ k: Int) -> (position: SIMD3<Float>, rotation: simd_quatf, visible: Bool) {
+    /// Dove sta ogni disco: quelli già sfogliati sono inclinati in avanti, appoggiati al fronte;
+    /// gli altri in piedi dietro.
+    private func crateTarget(_ k: Int) -> (position: SIMD3<Float>, rotation: simd_quatf) {
         let front: Float = 0.04
         let i = crateIndex
         if k < i {
-            let n = Float(i - k)
-            let angle: Float = 56 * .pi / 180
-            return ([0, 0.012, front + 0.014 + (n - 1) * 0.0055], simd_quatf(angle: angle, axis: [1, 0, 0]), i - k <= 14)
+            let n = Float(min(i - k, flippedVisible))
+            return ([0, 0.012, front + 0.010 + (n - 1) * 0.0042], simd_quatf(angle: 40 * .pi / 180, axis: [1, 0, 0]))
         } else {
             let n = Float(k - i)
-            let z = front - n * 0.0065
             let angle: Float = (k == i ? -9 : -7) * .pi / 180
-            return ([0, 0.012, z], simd_quatf(angle: angle, axis: [1, 0, 0]), z > -0.165)
+            return ([0, 0.012, front - n * 0.0075], simd_quatf(angle: angle, axis: [1, 0, 0]))
         }
     }
 
-    private func layoutCrate(immediate: Bool, dt: Double = 0) {
-        let k = immediate ? Float(1) : Float(1 - exp(-dt * 14))
-        for (index, record) in records.enumerated() where !detached.contains(index) {
-            let target = crateTarget(index)
-            record.isEnabled = target.visible
-            guard target.visible else { continue }
-            record.position = immediate ? target.position : record.position + (target.position - record.position) * k
-            record.orientation = immediate ? target.rotation : simd_slerp(record.orientation, target.rotation, k)
+    /// Assegna i dischi "veri" agli album vicini a quello che stai guardando.
+    private func assignSlots(immediate: Bool) {
+        guard !albums.isEmpty else {
+            for slot in slots { slot.index = -1; slot.hinge.isEnabled = false }
+            return
         }
-        if immediate { loadCovers() }
-    }
-
-    private func loadCovers() {
-        guard !albums.isEmpty else { return }
-        let lo = max(crateIndex - 6, 0)
-        let hi = min(crateIndex + 14, albums.count - 1)
-        guard lo <= hi else { return }
-        for k in lo...hi where !loadedCovers.contains(k) {
-            loadedCovers.insert(k)
-            let album = albums[k]
-            Task { @MainActor [weak self] in
-                guard let self, let texture = await self.texture(for: album.coverArt), self.recordCovers.indices.contains(k) else { return }
-                var material = UnlitMaterial()
-                material.color = .init(tint: .white, texture: .init(texture))
-                self.recordCovers[k].model?.materials = [material]
+        let lo = max(crateIndex - flippedVisible, 0)
+        let hi = min(crateIndex + standingVisible - 1, albums.count - 1)
+        var wanted = lo <= hi ? Set(lo...hi) : []
+        if let pickedIndex { wanted.remove(pickedIndex) }
+        var free: [RecordSlot] = []
+        for slot in slots {
+            if slot.index >= 0, wanted.contains(slot.index) {
+                wanted.remove(slot.index)
+            } else {
+                free.append(slot)
             }
         }
+        for k in wanted.sorted() {
+            guard let slot = free.popLast() else { break }
+            slot.index = k
+            slot.hinge.isEnabled = true
+            let target = crateTarget(k)
+            slot.hinge.position = target.position
+            slot.hinge.orientation = target.rotation
+            slot.sleeve.model?.materials = [sleeveMaterial(for: k)]
+            slot.coverKey = nil
+            slot.cover.isEnabled = false
+            slot.cover.model?.materials = []
+        }
+        for slot in free {
+            slot.index = -1
+            slot.hinge.isEnabled = false
+        }
+        if immediate {
+            for slot in slots where slot.index >= 0 {
+                let target = crateTarget(slot.index)
+                slot.hinge.position = target.position
+                slot.hinge.orientation = target.rotation
+            }
+        }
+        crateSettled = false
+        refreshCovers()
     }
 
-    private func texture(for coverArt: String?) async -> TextureResource? {
-        guard let coverArt else { return nil }
-        if let cached = textureCache[coverArt] { return cached }
-        guard let image = await coverLoader?(coverArt), let cg = image.cgImage,
+    private func layoutCrate(dt: Double) {
+        guard !crateSettled else { return }
+        let k = Float(1 - exp(-dt * 14))
+        var moving = false
+        for slot in slots where slot.index >= 0 {
+            let target = crateTarget(slot.index)
+            let position = slot.hinge.position + (target.position - slot.hinge.position) * k
+            let rotation = simd_slerp(slot.hinge.orientation, target.rotation, k)
+            if simd_distance(position, target.position) > 0.0003 || abs(simd_dot(rotation.vector, target.rotation.vector)) < 0.99999 {
+                moving = true
+            }
+            slot.hinge.position = position
+            slot.hinge.orientation = rotation
+        }
+        if !moving {
+            for slot in slots where slot.index >= 0 {
+                let target = crateTarget(slot.index)
+                slot.hinge.position = target.position
+                slot.hinge.orientation = target.rotation
+            }
+            crateSettled = true
+        }
+    }
+
+    // MARK: - Copertine
+
+    /// Mostra le copertine solo dei dischi che si vedono (quello davanti e i tre dietro),
+    /// e prepara quelle dei vicini.
+    func refreshCovers() {
+        guard !albums.isEmpty else { return }
+        let showLo = crateIndex
+        let showHi = min(crateIndex + 3, albums.count - 1)
+        for slot in slots {
+            guard slot.index >= 0 else { continue }
+            if slot.index >= showLo, slot.index <= showHi, let key = albums[slot.index].coverArt {
+                if slot.coverKey != key, let texture = textureCache[key] {
+                    slot.cover.model?.materials = [Self.coverMaterial(texture)]
+                    slot.cover.isEnabled = true
+                    slot.coverKey = key
+                    touch(key)
+                }
+            } else if slot.coverKey != nil {
+                slot.cover.isEnabled = false
+                slot.cover.model?.materials = []
+                slot.coverKey = nil
+            }
+        }
+        let prefetchLo = max(crateIndex - 2, 0)
+        let prefetchHi = min(crateIndex + 6, albums.count - 1)
+        guard prefetchLo <= prefetchHi else { return }
+        // Prima quelle visibili, poi le vicine.
+        for k in Array(showLo...showHi) + Array(prefetchLo...prefetchHi) {
+            if let key = albums[k].coverArt { requestTexture(key) }
+        }
+    }
+
+    private static func coverMaterial(_ texture: TextureResource) -> UnlitMaterial {
+        var material = UnlitMaterial()
+        material.color = .init(tint: .white, texture: .init(texture))
+        return material
+    }
+
+    private func requestTexture(_ key: String) {
+        guard textureCache[key] == nil, !loading.contains(key), let loader = director?.coverLoader else { return }
+        loading.insert(key)
+        Task { @MainActor [weak self] in
+            let image = await loader(key)
+            guard let self else { return }
+            self.loading.remove(key)
+            guard let cg = image?.cgImage,
+                  let texture = try? TextureResource.generate(from: cg, options: .init(semantic: .color)) else { return }
+            self.store(texture, for: key)
+            self.refreshCovers()
+        }
+    }
+
+    /// La copertina subito (serve quando scegli un disco).
+    private func textureNow(_ key: String?) async -> TextureResource? {
+        guard let key else { return nil }
+        if let cached = textureCache[key] { return cached }
+        guard let loader = director?.coverLoader, let cg = await loader(key)?.cgImage,
               let texture = try? TextureResource.generate(from: cg, options: .init(semantic: .color)) else { return nil }
-        textureCache[coverArt] = texture
+        store(texture, for: key)
         return texture
+    }
+
+    private func touch(_ key: String) {
+        textureOrder.removeAll { $0 == key }
+        textureOrder.append(key)
+    }
+
+    private func store(_ texture: TextureResource, for key: String) {
+        textureCache[key] = texture
+        touch(key)
+        // Tiene in memoria solo le ultime copertine usate.
+        let inUse = Set(slots.compactMap(\.coverKey) + [picked.coverKey].compactMap { $0 })
+        var index = 0
+        while textureCache.count > textureLimit, index < textureOrder.count {
+            let old = textureOrder[index]
+            if inUse.contains(old) {
+                index += 1
+            } else {
+                textureCache[old] = nil
+                textureOrder.remove(at: index)
+            }
+        }
     }
 
     // MARK: - Scegliere un disco e rimetterlo via
@@ -476,73 +737,110 @@ final class RoomCoordinator {
         return probe.orientation(relativeTo: nil)
     }
 
-    private func presentPose(cameraAt cam: SIMD3<Float>) -> Transform {
-        let center = cratePose.target + [0, 0.05, 0]
-        let towards = simd_normalize(cam - center)
-        let position = center + towards * 0.9 - [0, 0.15, 0]
-        return Transform(scale: [1, 1, 1], rotation: facing(cam, from: position + [0, 0.1575, 0]), translation: position)
+    /// Il disco in primo piano, davanti alla cassa, girato verso di te.
+    private func presentPose() -> Transform {
+        let cam = cameraPosition(for: cratePose)
+        let target = cratePose.target
+        let towards = simd_normalize(cam - target)
+        let center = target + towards * 0.12 + [0, 0.015, 0]
+        let rotation = facing(cam, from: center)
+        return Transform(scale: .one, rotation: rotation, translation: center - rotation.act([0, 0.1575, 0]))
+    }
+
+    private func setPickedLooks(index: Int) async {
+        picked.sleeve.model?.materials = [sleeveMaterial(for: index)]
+        let key = albums[index].coverArt
+        if let texture = await textureNow(key) {
+            let material = Self.coverMaterial(texture)
+            picked.cover.model?.materials = [material]
+            picked.cover.isEnabled = true
+            picked.coverKey = key
+            flyLabel.model?.materials = [material]
+            discLabel.model?.materials = [material]
+        } else {
+            picked.cover.isEnabled = false
+        }
     }
 
     /// 1. il disco si alza dalla cassa, 2. arriva in primo piano, 3. il vinile sfila dalla busta,
-    /// ruota sull'asse orizzontale e si posa sul piatto; la busta va in piedi dietro al giradischi.
+    /// 4. ruota sull'asse orizzontale fino a stare piatto, 5. si posa sul piatto;
+    /// la busta va in piedi dietro al giradischi.
     func pick(_ index: Int, completion: @escaping () -> Void) {
-        guard records.indices.contains(index) else { return }
-        let record = records[index]
-        detached.insert(index)
-        let album = albums[index]
+        guard albums.indices.contains(index), let slot = slots.first(where: { $0.index == index }) else {
+            completion()
+            return
+        }
+        // La busta "scelta" prende il posto di quella nella cassa.
+        picked.hinge.transform = world(of: slot.hinge)
+        picked.sleeve.model?.materials = slot.sleeve.model?.materials ?? []
+        picked.cover.model?.materials = slot.cover.model?.materials ?? []
+        picked.cover.isEnabled = slot.cover.isEnabled
+        picked.coverKey = slot.coverKey
+        picked.hinge.isEnabled = true
+        picked.index = index
+        pickedIndex = index
+        assignSlots(immediate: false)
+
         Task { @MainActor [weak self] in
             guard let self else { return }
+            let record = self.picked.hinge
+            await self.setPickedLooks(index: index)
+
             // 1. Su, fuori dalla cassa.
             var lift = self.world(of: record)
-            lift.translation += [0, 0.34, 0]
-            lift.rotation = simd_quatf(angle: -0.25, axis: [1, 0, 0])
+            lift.translation += [0, 0.3, 0]
+            lift.rotation = simd_quatf(angle: -0.2, axis: [1, 0, 0])
             record.move(to: lift, relativeTo: nil, duration: 0.55, timingFunction: .easeOut)
             Haptics.play(.click)
             try? await Task.sleep(for: .seconds(0.6))
 
             // 2. In primo piano, girato verso di te: si presenta.
-            let present = self.presentPose(cameraAt: self.cameraPosition(for: self.cratePose))
+            let present = self.presentPose()
             record.move(to: present, relativeTo: nil, duration: 0.7, timingFunction: .easeInOut)
             try? await Task.sleep(for: .seconds(0.7))
             Haptics.play(.open)
-            try? await Task.sleep(for: .seconds(0.7))
+            try? await Task.sleep(for: .seconds(0.55))
 
-            // 3. Il vinile sfila dalla busta.
-            if let texture = await self.texture(for: album.coverArt) {
-                var material = UnlitMaterial()
-                material.color = .init(tint: .white, texture: .init(texture))
-                self.flyLabel.model?.materials = [material]
-                self.discLabel.model?.materials = [material]
-            }
-            let sleeve = self.world(of: record)
-            let sleeveCenter = sleeve.translation + sleeve.rotation.act([0, 0.1575, 0])
+            // 3. Il vinile sfila dalla busta verso destra, mentre la busta si sposta un po' a sinistra.
+            let r = present.rotation
+            let center = present.translation + r.act([0, 0.1575, 0])
+            let towards = simd_normalize(self.cameraPosition(for: self.cratePose) - center)
             var inSleeve = Transform()
-            inSleeve.translation = sleeveCenter + sleeve.rotation.act([0, 0, -0.0005])
-            inSleeve.rotation = sleeve.rotation * simd_quatf(angle: .pi / 2, axis: [1, 0, 0])
+            inSleeve.rotation = r * simd_quatf(angle: .pi / 2, axis: [1, 0, 0])
+            inSleeve.translation = center + r.act([0, 0, -0.0005])
             self.flyDisc.transform = inSleeve
             self.flyDisc.isEnabled = true
             var out = inSleeve
-            out.translation = sleeveCenter + sleeve.rotation.act([0.2, 0, 0.004])
+            out.translation = center + r.act([0.1, 0, 0.004])
             self.flyDisc.move(to: out, relativeTo: nil, duration: 0.65, timingFunction: .easeInOut)
+            var aside = present
+            aside.translation += r.act([-0.07, 0, 0])
+            record.move(to: aside, relativeTo: nil, duration: 0.65, timingFunction: .easeInOut)
             Task { @MainActor in
                 for _ in 0..<6 {
                     Haptics.play(.tick)
                     try? await Task.sleep(for: .seconds(0.09))
                 }
             }
-            try? await Task.sleep(for: .seconds(0.8))
+            try? await Task.sleep(for: .seconds(0.85))
 
-            // 4. Ruota sull'asse orizzontale e vola sul piatto, mentre la camera torna al giradischi.
-            self.animateCamera(to: Self.turntablePose, duration: 1.5)
+            // 4. Ruota sull'asse orizzontale: da in piedi a piatto, davanti alla busta.
             let landing = self.world(of: self.disc)
+            var flat = Transform()
+            flat.rotation = landing.rotation
+            flat.translation = center + towards * 0.05 + [0, 0.02, 0]
+            self.flyDisc.move(to: flat, relativeTo: nil, duration: 0.75, timingFunction: .easeInOut)
+            try? await Task.sleep(for: .seconds(0.75))
+            Haptics.play(.click)
+            try? await Task.sleep(for: .seconds(0.25))
+
+            // 5. Vola sul piatto, mentre la camera torna al giradischi; la busta va dietro.
+            self.animateCamera(to: Self.turntablePose, duration: 1.5)
             var above = landing
             above.translation += [0, 0.05, 0]
             self.flyDisc.move(to: above, relativeTo: nil, duration: 1.3, timingFunction: .easeInOut)
-            // La busta va in piedi, appoggiata dietro al giradischi.
-            let rest = Transform(scale: [1, 1, 1], rotation: simd_quatf(angle: -12 * .pi / 180, axis: [1, 0, 0]),
-                                 translation: self.sleeveRestPosition)
-            record.move(to: rest, relativeTo: nil, duration: 1.4, timingFunction: .easeInOut)
-            try? await Task.sleep(for: .seconds(1.35))
+            record.move(to: self.restPose, relativeTo: nil, duration: 1.4, timingFunction: .easeInOut)
+            try? await Task.sleep(for: .seconds(1.4))
             self.flyDisc.move(to: landing, relativeTo: nil, duration: 0.35, timingFunction: .easeIn)
             try? await Task.sleep(for: .seconds(0.35))
             Haptics.play(.medium)
@@ -555,72 +853,85 @@ final class RoomCoordinator {
 
     /// Scorri in alto sul disco: il vinile torna nella sua busta e la busta nella cassa.
     func putBack(completion: @escaping () -> Void) {
-        guard let index = onPlatter, records.indices.contains(index) else {
+        guard let index = onPlatter ?? pickedIndex else {
             disc.isEnabled = false
             completion()
             return
         }
-        let record = records[index]
         Task { @MainActor [weak self] in
             guard let self else { return }
+            let record = self.picked.hinge
             // Il disco si alza dal piatto.
-            self.flyDisc.transform = self.world(of: self.disc)
+            let landing = self.world(of: self.disc)
+            self.flyDisc.transform = landing
             self.flyDisc.isEnabled = true
             self.disc.isEnabled = false
-            var up = self.flyDisc.transform
-            up.translation += [0, 0.12, 0]
+            var up = landing
+            up.translation += [0, 0.1, 0]
             self.flyDisc.move(to: up, relativeTo: nil, duration: 0.5, timingFunction: .easeOut)
             Haptics.play(.open)
-            try? await Task.sleep(for: .seconds(0.5))
+            try? await Task.sleep(for: .seconds(0.55))
 
-            // La camera torna alla cassa; busta e disco si incontrano in primo piano.
+            // La camera torna alla cassa; la busta si presenta, il disco piatto davanti.
             self.animateCamera(to: self.cratePose, duration: 1.4)
-            let present = self.presentPose(cameraAt: self.cameraPosition(for: self.cratePose))
-            record.move(to: present, relativeTo: nil, duration: 1.3, timingFunction: .easeInOut)
-            let center = present.translation + present.rotation.act([0, 0.1575, 0])
-            var beside = Transform()
-            beside.rotation = present.rotation * simd_quatf(angle: .pi / 2, axis: [1, 0, 0])
-            beside.translation = center + present.rotation.act([0.2, 0, 0.004])
-            self.flyDisc.move(to: beside, relativeTo: nil, duration: 1.3, timingFunction: .easeInOut)
-            try? await Task.sleep(for: .seconds(1.45))
+            let present = self.presentPose()
+            let r = present.rotation
+            let center = present.translation + r.act([0, 0.1575, 0])
+            let towards = simd_normalize(self.cameraPosition(for: self.cratePose) - center)
+            var aside = present
+            aside.translation += r.act([-0.07, 0, 0])
+            record.move(to: aside, relativeTo: nil, duration: 1.3, timingFunction: .easeInOut)
+            var flat = Transform()
+            flat.rotation = landing.rotation
+            flat.translation = center + towards * 0.05 + [0, 0.02, 0]
+            self.flyDisc.move(to: flat, relativeTo: nil, duration: 1.3, timingFunction: .easeInOut)
+            try? await Task.sleep(for: .seconds(1.5))
 
-            // Il vinile rientra nella busta.
+            // Si raddrizza accanto alla busta…
+            var beside = Transform()
+            beside.rotation = r * simd_quatf(angle: .pi / 2, axis: [1, 0, 0])
+            beside.translation = center + r.act([0.1, 0, 0.004])
+            self.flyDisc.move(to: beside, relativeTo: nil, duration: 0.6, timingFunction: .easeInOut)
+            try? await Task.sleep(for: .seconds(0.7))
+
+            // …e rientra, mentre la busta torna al centro.
             var inside = beside
-            inside.translation = center + present.rotation.act([0, 0, -0.0005])
+            inside.translation = center + r.act([0, 0, -0.0005])
             self.flyDisc.move(to: inside, relativeTo: nil, duration: 0.55, timingFunction: .easeInOut)
+            record.move(to: present, relativeTo: nil, duration: 0.55, timingFunction: .easeInOut)
             try? await Task.sleep(for: .seconds(0.6))
             self.flyDisc.isEnabled = false
             Haptics.play(.click)
-            try? await Task.sleep(for: .seconds(0.35))
+            try? await Task.sleep(for: .seconds(0.3))
 
             // La busta torna al suo posto nella cassa.
             let slot = self.crateTarget(index)
-            let back = Transform(scale: [1, 1, 1], rotation: slot.rotation, translation: self.crateCenter + slot.position)
+            let back = Transform(scale: .one, rotation: slot.rotation, translation: self.crateCenter + slot.position)
             record.move(to: back, relativeTo: nil, duration: 0.7, timingFunction: .easeInOut)
             try? await Task.sleep(for: .seconds(0.7))
             Haptics.play(.medium)
-            self.detached.remove(index)
             self.onPlatter = nil
+            self.pickedIndex = nil
+            self.picked.index = -1
+            self.assignSlots(immediate: true)
+            self.picked.hinge.isEnabled = false
+            self.picked.coverKey = nil
             completion()
         }
     }
 
     /// Disco già sul piatto (riaprendo l'app dentro la sala).
     func restorePlatter(index: Int?) {
-        guard let index, records.indices.contains(index) else { return }
-        detached.insert(index)
+        guard let index, albums.indices.contains(index) else { return }
+        pickedIndex = index
         onPlatter = index
-        let record = records[index]
-        record.isEnabled = true
-        record.transform = Transform(scale: [1, 1, 1], rotation: simd_quatf(angle: -12 * .pi / 180, axis: [1, 0, 0]),
-                                     translation: sleeveRestPosition - crateCenter)
+        picked.index = index
+        picked.hinge.transform = restPose
+        picked.hinge.isEnabled = true
+        assignSlots(immediate: true)
         disc.isEnabled = true
-        let album = albums[index]
         Task { @MainActor [weak self] in
-            guard let self, let texture = await self.texture(for: album.coverArt) else { return }
-            var material = UnlitMaterial()
-            material.color = .init(tint: .white, texture: .init(texture))
-            self.discLabel.model?.materials = [material]
+            await self?.setPickedLooks(index: index)
         }
     }
 
@@ -647,13 +958,22 @@ final class RoomCoordinator {
         }
     }
 
+    private var lastVolume: Float = -1
+
     func setVolume(_ volume: Float) {
         let v = min(max(volume, 0), 1)
+        guard abs(v - lastVolume) > 0.001 else { return }
+        lastVolume = v
         // Su = verso il fondo (volume alto), come il cursore sullo schermo.
         faderKnob.position.z = 0.08 - v * 0.09
     }
 
     // MARK: - Camera
+
+    /// La scena scivola a sinistra di qualche punto (spostando la camera, così non resta una striscia vuota).
+    func setShift(points: CGFloat) {
+        shiftTarget = Float(points)
+    }
 
     private func cameraPosition(for pose: CameraPose) -> SIMD3<Float> {
         let az = pose.azimuth * .pi / 180
@@ -665,7 +985,14 @@ final class RoomCoordinator {
     private func applyCamera(_ pose: CameraPose) {
         self.pose = pose
         camera.camera.fieldOfViewInDegrees = pose.fov
-        camera.look(at: pose.target, from: cameraPosition(for: pose), relativeTo: nil)
+        var offset = SIMD3<Float>.zero
+        if shift != 0, let height = view.map({ Float($0.bounds.height) }), height > 0 {
+            let az = pose.azimuth * .pi / 180
+            let right = SIMD3<Float>(cos(az), 0, -sin(az))
+            let metersPerPoint = 2 * distance * tan(pose.fov * .pi / 360) / height
+            offset = right * shift * metersPerPoint
+        }
+        camera.look(at: pose.target + offset, from: cameraPosition(for: pose) + offset, relativeTo: nil)
     }
 
     private func animateCamera(to target: CameraPose, duration: Double, turns: Float = 0) {
@@ -688,8 +1015,8 @@ final class RoomCoordinator {
     }
 
     /// L'arrivo: macro dall'alto sulla leva (dove era quella della Home), poi la camera si allontana
-    /// fino all'assonometria, fa un giro completo e si ferma. Alla fine dice dove si trova la leva sullo schermo.
-    func startIntro(leverScreenY: CGFloat, finished: @escaping (CGPoint, CGFloat) -> Void) {
+    /// fino all'assonometria, fa un giro completo e si ferma. Poi tocca alla leva (`popLever`).
+    func startIntro(leverScreenY: CGFloat, finished: @escaping () -> Void) {
         guard let view else { return }
         setLever(up: true, animated: false)
         setLeverVisible(true)
@@ -720,13 +1047,8 @@ final class RoomCoordinator {
             try? await Task.sleep(for: .seconds(5.0))
             self.orbitTicking = false
             self.animateCamera(to: Self.turntablePose, duration: 0.9)
-            try? await Task.sleep(for: .seconds(1.0))
-            let center = CGPoint(x: Double(size.width) / 2, y: Double(size.height) / 2)
-            let point = view.project(self.leverBase + [0, 0.012, 0]) ?? center
-            let a = view.project(self.leverBase + [-0.018, 0.012, 0]) ?? .zero
-            let b = view.project(self.leverBase + [0.018, 0.012, 0]) ?? CGPoint(x: 20, y: 0)
-            let apparent = max(hypot(b.x - a.x, b.y - a.y), 8)
-            finished(point, apparent)
+            try? await Task.sleep(for: .seconds(1.1))
+            finished()
         }
     }
 
@@ -738,12 +1060,19 @@ final class RoomCoordinator {
             platterAngle -= Float(dt) * 2 * .pi * (33.333 / 60)
             platter.orientation = simd_quatf(angle: platterAngle, axis: [0, 1, 0])
         }
+        var cameraDirty = false
+        if abs(shift - shiftTarget) > 0.05 {
+            shift += (shiftTarget - shift) * min(Float(dt) * 9, 1)
+            if abs(shift - shiftTarget) <= 0.05 { shift = shiftTarget }
+            cameraDirty = true
+        }
         if let move = cameraMove {
             let p = min((clock - move.start) / move.duration, 1)
             let k = Float(move.turns > 0 ? easeSine(p) : easeCubic(p))
             var next = CameraPose.mix(move.from, move.to, k)
             if move.turns > 0 { next.azimuth = move.from.azimuth + 360 * move.turns * k }
             applyCamera(next)
+            cameraDirty = false
             if p >= 1 {
                 cameraMove = nil
                 if move.turns > 0 {
@@ -753,6 +1082,7 @@ final class RoomCoordinator {
                 }
             }
         }
+        if cameraDirty { applyCamera(pose) }
         if orbitTicking {
             let step = Int(clock / 0.14)
             if step != lastOrbitTick {
@@ -760,7 +1090,7 @@ final class RoomCoordinator {
                 Haptics.play(.tick)
             }
         }
-        layoutCrate(immediate: false, dt: dt)
+        layoutCrate(dt: dt)
     }
 
     private func easeCubic(_ x: Double) -> Double {
