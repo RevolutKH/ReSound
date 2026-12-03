@@ -140,7 +140,8 @@ final class SlowRoom {
         do {
             var found = try await Self.scanBySongs(client: client)
             if found == nil { found = try await Self.scanByAlbums(client: client) }
-            let sorted = (found ?? []).sorted {
+            let unique = Self.removeDuplicates(found ?? [])
+            let sorted = unique.map(\.album).sorted {
                 ($0.artist.lowercased(), $0.year ?? 0, $0.name.lowercased()) < ($1.artist.lowercased(), $1.year ?? 0, $1.name.lowercased())
             }
             albums = sorted
@@ -163,7 +164,52 @@ final class SlowRoom {
 
     /// Metodo veloce: Navidrome restituisce tutti i brani con una ricerca vuota.
     /// nil = il server non lo permette.
-    private static func scanBySongs(client: SubsonicClient) async throws -> [SlowAlbum]? {
+    /// Un album trovato, con i dati per scegliere la copia migliore se è doppio.
+    private struct Candidate {
+        let album: SlowAlbum
+        let bitDepth: Int
+        let sampleRate: Int
+        let bitRate: Int
+
+        init(album: SlowAlbum, song: Song) {
+            self.album = album
+            bitDepth = song.bitDepth ?? 0
+            sampleRate = song.samplingRate ?? 0
+            bitRate = song.bitRate ?? 0
+        }
+
+        /// Stesso artista e stesso titolo = stesso album (maiuscole, accenti e spazi non contano).
+        var key: String {
+            func norm(_ text: String) -> String {
+                text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+                    .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            }
+            return norm(album.artist) + "|" + norm(album.name)
+        }
+
+        func isBetter(than other: Candidate) -> Bool {
+            (bitDepth, sampleRate, bitRate) > (other.bitDepth, other.sampleRate, other.bitRate)
+        }
+    }
+
+    /// Album presenti due volte sul NAS: resta solo la copia con la qualità più alta
+    /// (se sono identiche, la prima).
+    private static func removeDuplicates(_ candidates: [Candidate]) -> [Candidate] {
+        var best: [String: Candidate] = [:]
+        var order: [String] = []
+        for candidate in candidates {
+            let key = candidate.key
+            if let current = best[key] {
+                if candidate.isBetter(than: current) { best[key] = candidate }
+            } else {
+                best[key] = candidate
+                order.append(key)
+            }
+        }
+        return order.compactMap { best[$0] }
+    }
+
+    private static func scanBySongs(client: SubsonicClient) async throws -> [Candidate]? {
         var offset = 0
         let page = 500
         var groups: [String: (first: Song, allHiRes: Bool)] = [:]
@@ -188,13 +234,14 @@ final class SlowRoom {
         return order.compactMap { id in
             guard let group = groups[id], group.allHiRes else { return nil }
             let s = group.first
-            return SlowAlbum(id: id, name: s.album ?? "Senza titolo", artist: s.artist ?? "Artista sconosciuto",
-                             coverArt: s.coverArt, year: s.year, quality: s.qualityLabel)
+            return Candidate(album: SlowAlbum(id: id, name: s.album ?? "Senza titolo", artist: s.artist ?? "Artista sconosciuto",
+                                              coverArt: s.coverArt, year: s.year, quality: s.qualityLabel),
+                             song: s)
         }
     }
 
     /// Metodo lento (se la ricerca vuota non funziona): album per album.
-    private static func scanByAlbums(client: SubsonicClient) async throws -> [SlowAlbum] {
+    private static func scanByAlbums(client: SubsonicClient) async throws -> [Candidate] {
         var all: [Album] = []
         var offset = 0
         while true {
@@ -203,12 +250,13 @@ final class SlowRoom {
             if page.count < 500 { break }
             offset += 500
         }
-        var result: [SlowAlbum] = []
+        var result: [Candidate] = []
         for album in all {
             guard let full = try? await client.album(id: album.id), let songs = full.song, !songs.isEmpty,
                   songs.allSatisfy(isHiRes) else { continue }
-            result.append(SlowAlbum(id: album.id, name: album.name, artist: album.artist ?? "Artista sconosciuto",
-                                    coverArt: album.coverArt, year: album.year, quality: songs[0].qualityLabel))
+            result.append(Candidate(album: SlowAlbum(id: album.id, name: album.name, artist: album.artist ?? "Artista sconosciuto",
+                                                     coverArt: album.coverArt, year: album.year, quality: songs[0].qualityLabel),
+                                    song: songs[0]))
         }
         return result
     }
