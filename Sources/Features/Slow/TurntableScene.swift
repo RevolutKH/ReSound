@@ -277,9 +277,15 @@ final class RoomCoordinator {
                 let mid = c + n * h
                 let du = u * h
                 let dv = v * h
-                positions += [mid - du - dv, mid + du - dv, mid + du + dv, mid - du + dv]
-                normals += [n, n, n, n]
-                indices += [base, base + 1, base + 2, base, base + 2, base + 3]
+                let low: SIMD3<Float> = mid - dv
+                let high: SIMD3<Float> = mid + dv
+                positions.append(low - du)
+                positions.append(low + du)
+                positions.append(high + du)
+                positions.append(high - du)
+                for _ in 0..<4 { normals.append(n) }
+                let quad: [UInt32] = [0, 1, 2, 0, 2, 3]
+                for offset in quad { indices.append(base + offset) }
             }
         }
         var descriptor = MeshDescriptor(name: "boxes")
