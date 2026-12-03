@@ -74,7 +74,7 @@ struct SlowLever: View {
         Haptics.play(.heavy)
         withAnimation(.spring(response: 0.22, dampingFraction: 0.5)) { progress = 1 }
         Task { @MainActor in
-            try? await Task.sleep(for: .seconds(0.6))
+            try? await Task.sleep(for: .seconds(0.35))
             onFlip()
         }
     }
@@ -119,56 +119,98 @@ struct LeverFace: View {
                 .blur(radius: size * 0.02)
                 .rotationEffect(.degrees(leverAngle < 90 ? 28 : -22))
                 .offset(x: size * 0.09, y: leverAngle < 90 ? -size * 0.12 : size * 0.17)
-            // Ghiera zigrinata, rosetta, foro.
+            // Rondella, dado esagonale e boccola filettata.
             Circle()
-                .fill(AngularGradient(colors: Array(repeating: [Color(hex: 0xB9B5BD), Color(hex: 0x5D5962)], count: 18).flatMap { $0 },
-                                      center: .center))
-                .frame(width: size * 0.34, height: size * 0.34)
+                .fill(RadialGradient(colors: [Color(hex: 0x1A181D), Color(hex: 0x1A181D), Color(hex: 0xE6E3EA), Color(hex: 0x8D8992), Color(hex: 0x4A4650)],
+                                     center: .center, startRadius: 0, endRadius: size * 0.19))
+                .frame(width: size * 0.38, height: size * 0.38)
+                .shadow(color: .black.opacity(0.6), radius: 3, y: 2)
+            HexagonShape()
+                .fill(AngularGradient(colors: [.white, Color(hex: 0x8D8992), Color(hex: 0x3A3740), Color(hex: 0xC9C5CD), .white, Color(hex: 0x5D5962), .white],
+                                      center: .center, angle: .degrees(30)))
+                .frame(width: size * 0.29, height: size * 0.29)
                 .shadow(color: .black.opacity(0.6), radius: 3, y: 3)
             Circle()
-                .fill(RadialGradient(colors: [.white, Color(hex: 0xB9B5BD), Color(hex: 0x5D5962)],
-                                     center: UnitPoint(x: 0.38, y: 0.3), startRadius: 0, endRadius: size * 0.16))
-                .frame(width: size * 0.26, height: size * 0.26)
+                .fill(RadialGradient(stops: (0..<9).flatMap { i -> [Gradient.Stop] in
+                    let f = CGFloat(i) / 9
+                    return [.init(color: Color(hex: 0xE6E3EA), location: f), .init(color: Color(hex: 0x6F6B75), location: f + 0.06)]
+                }, center: .center, startRadius: 0, endRadius: size * 0.08))
+                .frame(width: size * 0.16, height: size * 0.16)
+                .shadow(color: .black.opacity(0.6), radius: 2, y: 2)
             Circle()
                 .fill(Color(hex: 0x050406))
-                .frame(width: size * 0.085, height: size * 0.085)
-            // La leva: asta conica e pallino, inclinata in 3D attorno al foro.
-            LeverStick(size: size)
-                .frame(width: size * 0.16, height: size * 0.4)
+                .frame(width: size * 0.075, height: size * 0.075)
+            // La leva: un pezzo unico tornito che nasce al centro della boccola.
+            LeverStick()
+                .frame(width: size * 0.11, height: size * 0.48)
                 .rotation3DEffect(.degrees(leverAngle), axis: (x: 1, y: 0, z: 0), anchor: .bottom, perspective: 0.7)
-                .offset(y: -size * 0.2)
+                .offset(y: -size * 0.24)
+            // Il tratto dentro il foro resta in ombra; l'orlo del foro le passa davanti.
+            Circle()
+                .fill(RadialGradient(colors: [.black.opacity(0.92), .black.opacity(0.55), .clear],
+                                     center: .center, startRadius: 0, endRadius: size * 0.04))
+                .frame(width: size * 0.08, height: size * 0.08)
+            Circle()
+                .strokeBorder(Color(hex: 0xE6E3EA).opacity(0.85), lineWidth: 1.2)
+                .frame(width: size * 0.088, height: size * 0.088)
         }
         .frame(width: size, height: size)
     }
 }
 
+/// L'asta della leva: tonda, più sottile alla base e più larga in cima, punta arrotondata. Cromata.
 private struct LeverStick: View {
-    let size: CGFloat
-
     var body: some View {
-        ZStack(alignment: .top) {
-            // Asta: più larga alla base.
-            ConeShape()
-                .fill(LinearGradient(colors: [Color(hex: 0x5D5962), .white, Color(hex: 0xB9B5BD)],
-                                     startPoint: .leading, endPoint: .trailing))
-                .frame(width: size * 0.07)
-                .padding(.top, size * 0.07)
-            Circle()
-                .fill(RadialGradient(colors: [.white, Color(hex: 0xB9B5BD), Color(hex: 0x5D5962)],
-                                     center: UnitPoint(x: 0.36, y: 0.3), startRadius: 0, endRadius: size * 0.09))
-                .frame(width: size * 0.15, height: size * 0.15)
-                .shadow(color: .black.opacity(0.5), radius: 2, y: 2)
+        ZStack {
+            RodShape()
+                .fill(LinearGradient(stops: [
+                    .init(color: Color(hex: 0x2B2930), location: 0),
+                    .init(color: Color(hex: 0xD9D6DC), location: 0.13),
+                    .init(color: .white, location: 0.22),
+                    .init(color: Color(hex: 0x77737D), location: 0.38),
+                    .init(color: Color(hex: 0x1C1A20), location: 0.5),
+                    .init(color: Color(hex: 0x8F8B95), location: 0.64),
+                    .init(color: Color(hex: 0xF4F2F6), location: 0.79),
+                    .init(color: Color(hex: 0x4A4650), location: 1)
+                ], startPoint: .leading, endPoint: .trailing))
+            RodShape()
+                .fill(LinearGradient(colors: [.clear, .clear, .black.opacity(0.45)], startPoint: .top, endPoint: .bottom))
+            GeometryReader { geo in
+                Ellipse()
+                    .fill(RadialGradient(colors: [.white.opacity(0.95), .white.opacity(0.2), .clear], center: .center, startRadius: 0, endRadius: geo.size.width * 0.3))
+                    .frame(width: geo.size.width * 0.28, height: geo.size.width * 0.34)
+                    .position(x: geo.size.width * 0.41, y: geo.size.width * 0.3)
+            }
         }
+        .shadow(color: .black.opacity(0.55), radius: 2.5, y: 3)
     }
 }
 
-private struct ConeShape: Shape {
+/// Profilo dell'asta: base larga 30%, punta larga 50% e arrotondata (su un riquadro 40 × 100).
+private struct RodShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let w = rect.width, h = rect.height
+        var path = Path()
+        path.move(to: CGPoint(x: w * 0.35, y: h))
+        path.addLine(to: CGPoint(x: w * 0.255, y: h * 0.13))
+        path.addQuadCurve(to: CGPoint(x: w * 0.5, y: 0), control: CGPoint(x: w * 0.255, y: 0))
+        path.addQuadCurve(to: CGPoint(x: w * 0.745, y: h * 0.13), control: CGPoint(x: w * 0.745, y: 0))
+        path.addLine(to: CGPoint(x: w * 0.65, y: h))
+        path.closeSubpath()
+        return path
+    }
+}
+
+private struct HexagonShape: Shape {
     func path(in rect: CGRect) -> Path {
         var path = Path()
-        path.move(to: CGPoint(x: rect.width * 0.22, y: rect.minY))
-        path.addLine(to: CGPoint(x: rect.width * 0.78, y: rect.minY))
-        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
-        path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+        let c = CGPoint(x: rect.midX, y: rect.midY)
+        let r = min(rect.width, rect.height) / 2
+        for i in 0..<6 {
+            let a = CGFloat(i) * .pi / 3
+            let p = CGPoint(x: c.x + r * cos(a), y: c.y + r * sin(a))
+            if i == 0 { path.move(to: p) } else { path.addLine(to: p) }
+        }
         path.closeSubpath()
         return path
     }

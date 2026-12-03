@@ -40,7 +40,7 @@ struct SlowMixZone<Content: View>: View {
                     if dx > 0 && revealed { setRevealed(false) }
                 }
         )
-        .animation(.spring(response: 0.95, dampingFraction: 0.88), value: revealed)
+        .animation(.spring(response: 0.6, dampingFraction: 0.82), value: revealed)
     }
 
     private func setRevealed(_ value: Bool) {

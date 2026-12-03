@@ -11,7 +11,7 @@ enum Doors {
     }
 
     /// Da chiamare PRIMA di aprire la sala: fotografa la Home e la fa aprire in due.
-    static func open(splitAt y: CGFloat, delay: TimeInterval = 0.7, duration: TimeInterval = 2.1) {
+    static func open(splitAt y: CGFloat, delay: TimeInterval = 0.45, duration: TimeInterval = 0.95) {
         guard let window else { return }
         let bounds = window.bounds
         let split = min(max(y, 80), bounds.height - 80)
@@ -29,7 +29,7 @@ enum Doors {
             window.addSubview(door)
         }
         if UIAccessibility.isReduceMotionEnabled {
-            UIView.animate(withDuration: 1.2, delay: 0.3, options: []) {
+            UIView.animate(withDuration: 0.7, delay: 0.2, options: []) {
                 top.alpha = 0
                 bottom.alpha = 0
             } completion: { _ in
@@ -38,7 +38,7 @@ enum Doors {
             }
             return
         }
-        UIView.animate(withDuration: duration, delay: delay, options: [.curveEaseInOut]) {
+        UIView.animate(withDuration: duration, delay: delay, options: [.curveEaseIn]) {
             top.frame.origin.y = -split - 30
             bottom.frame.origin.y = bounds.height + 30
         } completion: { _ in
@@ -55,7 +55,7 @@ enum Doors {
     /// Chiusura: copre la sala con la sua fotografia, la Home torna sotto,
     /// e le due ante della Home si richiudono sopra.
     /// `changeState` toglie la sala (la Home torna visibile sotto la copertura).
-    static func close(splitAt y: CGFloat, duration: TimeInterval = 2.0, changeState: @escaping () -> Void) {
+    static func close(splitAt y: CGFloat, duration: TimeInterval = 0.85, changeState: @escaping () -> Void) {
         guard let window, let root = window.rootViewController?.view,
               let cover = window.snapshotView(afterScreenUpdates: false) else {
             changeState()
@@ -75,7 +75,7 @@ enum Doors {
                   let top = root.resizableSnapshotView(from: topRect, afterScreenUpdates: true, withCapInsets: .zero),
                   let bottom = root.resizableSnapshotView(from: bottomRect, afterScreenUpdates: true, withCapInsets: .zero)
             else {
-                UIView.animate(withDuration: 1.2) { cover.alpha = 0 } completion: { _ in cover.removeFromSuperview() }
+                UIView.animate(withDuration: 0.7) { cover.alpha = 0 } completion: { _ in cover.removeFromSuperview() }
                 return
             }
             top.frame = topRect.offsetBy(dx: 0, dy: -split - 30)
@@ -86,7 +86,7 @@ enum Doors {
                 door.layer.shadowRadius = 18
                 window.addSubview(door)
             }
-            UIView.animate(withDuration: duration, delay: 0.4, options: [.curveEaseInOut]) {
+            UIView.animate(withDuration: duration, delay: 0.35, options: [.curveEaseOut]) {
                 top.frame = topRect
                 bottom.frame = bottomRect
             } completion: { _ in

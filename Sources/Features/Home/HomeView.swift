@@ -45,7 +45,7 @@ struct HomeView: View {
                     SlowMixZone(revealed: $leverShown, leverKey: slow.isOpen, onEnter: { splitY in
                         // La Home si apre in due ante attorno alla leva e sotto c'è la sala.
                         Doors.open(splitAt: splitY)
-                        slow.enter(player: player)
+                        slow.enter(player: player, leverY: splitY)
                     }) {
                         mixGrid
                     }

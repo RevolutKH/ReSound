@@ -37,6 +37,8 @@ final class SlowRoom {
 
     /// La sala è aperta?
     private(set) var isOpen: Bool
+    /// Altezza sullo schermo della leva della Home quando l'hai alzata: lì parte la macro.
+    private(set) var entryLeverY: CGFloat = 420
     var phase: Phase = .crate
     /// Il disco sul piatto (nil = piatto vuoto).
     private(set) var album: SlowAlbum?
@@ -60,7 +62,8 @@ final class SlowRoom {
     // MARK: - Entrare e uscire
 
     /// Leva alzata: si entra. La musica si ferma, si parte sempre dalla scelta di un disco.
-    func enter(player: PlayerController) {
+    func enter(player: PlayerController, leverY: CGFloat = 420) {
+        entryLeverY = leverY
         player.pause()
         player.purist = true
         album = nil
@@ -106,8 +109,8 @@ final class SlowRoom {
         saveAlbum()
         phase = .turntable
         player.purist = true
-        // Prima il disco si posa e il braccio arriva sul primo solco, poi la puntina scende e parte la musica.
-        try? await Task.sleep(for: .seconds(3.2))
+        // Il braccio arriva sul primo solco, poi la puntina scende e parte la musica.
+        try? await Task.sleep(for: .seconds(1.4))
         guard album?.id == chosen.id, isOpen else { return }
         player.play(songs)
     }
