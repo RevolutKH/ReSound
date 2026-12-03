@@ -22,6 +22,12 @@ Numerazione: **1.1.02** = versione 1.1, aggiornamento 02. Le ultime due cifre sa
 - **Scelta del disco** più leggibile: la busta si presenta senza coprire lo schermo, il vinile sfila a metà, si mette piatto e poi va sul piatto. Il vinile ora è nero; la busta dietro al giradischi è più inclinata e girata verso di te.
 - **Volume**: la scena scivola a sinistra senza lasciare la striscia nera a destra.
 
+**Beta 3**
+- **Il 3D lavora solo quando qualcosa si muove** (arrivo, cassa, scelta del disco, volume, braccio). Appena la scena è ferma diventa una foto e il motore 3D si spegne: mentre ascolti un album il telefono lavora poco.
+- **Disco nero, senza copertina sull'etichetta**: la copertina resta sulla busta dietro al giradischi. Mentre suona gira solo la luce sui solchi, a 33⅓ giri.
+- **Leva**: in volo verso il muro ha subito la misura giusta, senza salto.
+- **Scelta del disco**: il vinile si mette piatto sopra la busta, non più dentro. La busta dietro al giradischi è più indietro, più inclinata e girata verso di te.
+
 ## 1.1.02 — dicembre 2026
 - **Impostazioni riordinate** in cinque sezioni (Profilo, Suono, Vibrazioni e schermo, Memoria, Info), con tasti in alto che portano dritti alla sezione.
 - **Forza delle vibrazioni**: OFF, leggere, medie o forti, con il tasto PROVA per sentirle.

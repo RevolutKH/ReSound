@@ -27,22 +27,18 @@ struct TurntableScene: UIViewRepresentable {
 
     func makeCoordinator() -> RoomCoordinator { RoomCoordinator() }
 
-    func makeUIView(context: Context) -> ARView {
-        let view = ARView(frame: .zero, cameraMode: .nonAR, automaticallyConfigureSession: false)
-        view.environment.background = .color(UIColor(red: 0.04, green: 0.035, blue: 0.05, alpha: 1))
-        // Effetti che qui non servono e costano batteria.
-        view.renderOptions.formUnion([.disableMotionBlur, .disableDepthOfField, .disableCameraGrain,
-                                      .disableGroundingShadows, .disableAREnvironmentLighting, .disableHDR])
+    func makeUIView(context: Context) -> RoomHostView {
+        let host = RoomHostView()
         context.coordinator.director = director
-        context.coordinator.build(in: view)
+        context.coordinator.build(in: host)
         director.coordinator = context.coordinator
-        return view
+        return host
     }
 
-    func updateUIView(_ view: ARView, context: Context) {
+    func updateUIView(_ view: RoomHostView, context: Context) {
         let c = context.coordinator
         director.coordinator = c
-        c.spinning = spinning
+        c.setSpinning(spinning)
         c.setArm(progress: armProgress, lifted: armLifted)
         c.setVolume(volume)
         c.setAlbums(albums)
@@ -50,9 +46,47 @@ struct TurntableScene: UIViewRepresentable {
         c.setShift(points: shift)
     }
 
-    static func dismantleUIView(_ view: ARView, coordinator: RoomCoordinator) {
+    static func dismantleUIView(_ view: RoomHostView, coordinator: RoomCoordinator) {
         coordinator.stop()
-        view.scene.anchors.removeAll()
+    }
+}
+
+/// Contenitore della scena: sotto il 3D (solo quando qualcosa si muove), sopra la sua foto
+/// quando è tutto fermo, e il riflesso di luce sul disco che gira.
+final class RoomHostView: UIView {
+    let still = UIImageView()
+    let sheen = CALayer()
+    let sheenGradient = CAGradientLayer()
+    let sheenMask = CAShapeLayer()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = UIColor(red: 0.04, green: 0.035, blue: 0.05, alpha: 1)
+        isUserInteractionEnabled = false
+        still.contentMode = .scaleToFill
+        still.isHidden = true
+        addSubview(still)
+        sheen.isHidden = true
+        sheenGradient.type = .conic
+        sheenGradient.startPoint = CGPoint(x: 0.5, y: 0.5)
+        sheenGradient.endPoint = CGPoint(x: 0.5, y: 0)
+        // Riflessi irregolari sui solchi: due più forti, uno di fronte all'altro, e qualche filo leggero.
+        let alphas: [CGFloat] = [0, 0.16, 0, 0.05, 0, 0.03, 0, 0.14, 0, 0.06, 0, 0.03, 0]
+        let stops: [Double] = [0, 0.05, 0.12, 0.2, 0.27, 0.36, 0.45, 0.55, 0.62, 0.7, 0.77, 0.87, 1]
+        sheenGradient.colors = alphas.map { UIColor.white.withAlphaComponent($0).cgColor }
+        sheenGradient.locations = stops.map { NSNumber(value: $0) }
+        sheenMask.fillRule = .evenOdd
+        sheen.mask = sheenMask
+        sheen.addSublayer(sheenGradient)
+        layer.addSublayer(sheen)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) non usato") }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        still.frame = bounds
+        for view in subviews where view is ARView { view.frame = bounds }
     }
 }
 
@@ -108,10 +142,19 @@ private final class RecordSlot {
 
 @MainActor
 final class RoomCoordinator {
-    var spinning = false
+    private(set) var spinning = false
     weak var director: RoomDirector?
 
-    private weak var view: ARView?
+    private weak var host: RoomHostView?
+    /// Il motore 3D: c'è solo mentre qualcosa si muove. Da fermo resta la sua foto.
+    private var arView: ARView?
+    /// Lo stesso motore, messo da parte quando dorme (fuori dallo schermo e con la scena vuota).
+    private var parkedView: ARView?
+    private var awakeUntil: CFTimeInterval = 0
+    private var framesSinceWake = 0
+    private var sleepToken = 0
+    private var snapshotting = false
+    private var sheenEllipse: (center: CGPoint, a: CGVector, b: CGVector)?
     private let anchor = AnchorEntity(world: .zero)
     private let camera = PerspectiveCamera()
     private let platter = Entity()
@@ -163,8 +206,8 @@ final class RoomCoordinator {
     private var pickedIndex: Int?
     private var onPlatter: Int?
     private var restPose: Transform {
-        let rotation = simd_quatf(angle: 18 * .pi / 180, axis: [0, 1, 0]) * simd_quatf(angle: -16 * .pi / 180, axis: [1, 0, 0])
-        return Transform(scale: .one, rotation: rotation, translation: [-0.07, 0, -0.235])
+        let rotation = simd_quatf(angle: 28 * .pi / 180, axis: [0, 1, 0]) * simd_quatf(angle: -24 * .pi / 180, axis: [1, 0, 0])
+        return Transform(scale: .one, rotation: rotation, translation: [-0.12, 0, -0.29])
     }
 
     fileprivate static let turntablePose = CameraPose(target: [0.07, -0.02, 0.07], azimuth: 38, elevation: 33, fov: 11)
@@ -179,9 +222,8 @@ final class RoomCoordinator {
 
     // MARK: - Costruzione
 
-    func build(in view: ARView) {
-        self.view = view
-        view.scene.addAnchor(anchor)
+    func build(in host: RoomHostView) {
+        self.host = host
         anchor.addChild(camera)
         applyCamera(pose)
 
@@ -215,17 +257,140 @@ final class RoomCoordinator {
         anchor.addChild(crate)
         buildCrate()
         buildFlyDisc()
-
-        updates = view.scene.subscribe(to: SceneEvents.Update.self) { [weak self] event in
-            MainActor.assumeIsolated { self?.tick(event.deltaTime) }
-        }
+        wake(for: 1)
     }
 
     func stop() {
-        updates?.cancel()
-        updates = nil
         cameraMove = nil
         orbitTicking = false
+        sleepToken += 1
+        updates?.cancel()
+        updates = nil
+        for view in [arView, parkedView].compactMap({ $0 }) {
+            view.scene.anchors.removeAll()
+            view.removeFromSuperview()
+        }
+        arView = nil
+        parkedView = nil
+    }
+
+    // MARK: - Sveglia e riposo del 3D
+
+    /// Accende il 3D (se è spento) e lo tiene acceso almeno per `seconds`.
+    private func wake(for seconds: Double) {
+        awakeUntil = max(awakeUntil, CACurrentMediaTime() + seconds)
+        sleepToken += 1      // annulla una foto in corso
+        snapshotting = false
+        guard arView == nil, let host else { return }
+        let view: ARView
+        if let parked = parkedView {
+            view = parked
+            parkedView = nil
+        } else {
+            view = ARView(frame: host.bounds, cameraMode: .nonAR, automaticallyConfigureSession: false)
+            view.environment.background = .color(UIColor(red: 0.04, green: 0.035, blue: 0.05, alpha: 1))
+            // Effetti che qui non servono e costano batteria.
+            view.renderOptions.formUnion([.disableMotionBlur, .disableDepthOfField, .disableCameraGrain,
+                                          .disableGroundingShadows, .disableAREnvironmentLighting, .disableHDR])
+            view.isUserInteractionEnabled = false
+        }
+        view.frame = host.bounds
+        host.insertSubview(view, at: 0)
+        view.scene.addAnchor(anchor)
+        arView = view
+        framesSinceWake = 0
+        updates = view.scene.subscribe(to: SceneEvents.Update.self) { [weak self] event in
+            MainActor.assumeIsolated { self?.tick(event.deltaTime) }
+        }
+        applyCamera(pose)
+    }
+
+    /// Tutto fermo: foto della scena, poi il 3D si spegne.
+    private func sleepIfIdle() {
+        guard let arView, !snapshotting, CACurrentMediaTime() > awakeUntil, cameraMove == nil, crateSettled,
+              abs(shift - shiftTarget) < 0.05, framesSinceWake > 3 else { return }
+        sleepToken += 1
+        let token = sleepToken
+        snapshotting = true
+        measureDisc()
+        arView.snapshot(saveToHDR: false) { [weak self] image in
+            MainActor.assumeIsolated {
+                guard let self, token == self.sleepToken else { return }
+                self.snapshotting = false
+                guard let image, let host = self.host else {
+                    self.awakeUntil = CACurrentMediaTime() + 1
+                    return
+                }
+                host.still.image = image
+                host.still.isHidden = false
+                self.updates?.cancel()
+                self.updates = nil
+                arView.scene.anchors.removeAll()
+                arView.removeFromSuperview()
+                self.parkedView = arView
+                self.arView = nil
+                self.updateSheen()
+            }
+        }
+    }
+
+    /// Dove sta il disco sullo schermo (un'ellisse), per disegnarci sopra il riflesso.
+    private func measureDisc() {
+        guard let arView, disc.isEnabled, onPlatter != nil else {
+            sheenEllipse = nil
+            return
+        }
+        let center = world(of: disc).translation + [0, 0.0024, 0]
+        let r: Float = 0.1435
+        guard let c = arView.project(center), let x = arView.project(center + [r, 0, 0]),
+              let z = arView.project(center + [0, 0, r]) else {
+            sheenEllipse = nil
+            return
+        }
+        sheenEllipse = (c, CGVector(dx: x.x - c.x, dy: x.y - c.y), CGVector(dx: z.x - c.x, dy: z.y - c.y))
+    }
+
+    func setSpinning(_ value: Bool) {
+        guard value != spinning else { return }
+        spinning = value
+        updateSheen()
+    }
+
+    /// Il disco nero non cambia: gira solo la luce sui solchi, a 33⅓ giri.
+    private func updateSheen() {
+        guard let host else { return }
+        let show = arView == nil && spinning && sheenEllipse != nil
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        guard show, let e = sheenEllipse else {
+            host.sheen.isHidden = true
+            host.sheenGradient.removeAnimation(forKey: "spin")
+            return
+        }
+        let radius = max(hypot(e.a.dx, e.a.dy), hypot(e.b.dx, e.b.dy), 10)
+        let box = CGRect(x: 0, y: 0, width: radius * 2, height: radius * 2)
+        host.sheen.setAffineTransform(.identity)
+        host.sheen.bounds = box
+        host.sheen.anchorPoint = CGPoint(x: 0.5, y: 0.5)
+        host.sheen.position = .zero
+        host.sheen.setAffineTransform(CGAffineTransform(a: e.a.dx / radius, b: e.a.dy / radius,
+                                                        c: e.b.dx / radius, d: e.b.dy / radius,
+                                                        tx: e.center.x, ty: e.center.y))
+        host.sheenGradient.frame = box
+        let ring = UIBezierPath(ovalIn: box.insetBy(dx: radius * 0.01, dy: radius * 0.01))
+        ring.append(UIBezierPath(ovalIn: box.insetBy(dx: radius * 0.68, dy: radius * 0.68)))
+        host.sheenMask.frame = box
+        host.sheenMask.path = ring.cgPath
+        host.sheen.isHidden = false
+        if host.sheenGradient.animation(forKey: "spin") == nil {
+            let spin = CABasicAnimation(keyPath: "transform.rotation.z")
+            spin.fromValue = 0
+            spin.toValue = 2 * Double.pi
+            spin.duration = 60 / 33.333
+            spin.repeatCount = .infinity
+            host.sheenGradient.add(spin, forKey: "spin")
+        }
     }
 
     private static let graphite = SimpleMaterial(color: UIColor(red: 0.10, green: 0.09, blue: 0.12, alpha: 1), roughness: 0.55, isMetallic: false)
@@ -387,8 +552,10 @@ final class RoomCoordinator {
             add(.generateCylinder(height: 0.0021, radius: r), Self.groove, at: [0, 0.001, 0], to: parent)
             add(.generateCylinder(height: 0.0022, radius: r - 0.0012), Self.vinyl, at: [0, 0.001, 0], to: parent)
         }
+        // Etichetta nera opaca: la copertina sta sulla busta, dietro al giradischi.
         label.model = ModelComponent(mesh: .generatePlane(width: 0.096, depth: 0.096, cornerRadius: 0.048),
-                                     materials: [UnlitMaterial(color: UIColor(red: 0.9, green: 0.45, blue: 0.2, alpha: 1))])
+                                     materials: [SimpleMaterial(color: UIColor(red: 0.035, green: 0.033, blue: 0.04, alpha: 1),
+                                                                roughness: 0.95, isMetallic: false)])
         label.position = [0, 0.00235, 0]
         parent.addChild(label)
     }
@@ -430,6 +597,7 @@ final class RoomCoordinator {
         var t = leverPivot.transform
         t.rotation = simd_quatf(angle: angle, axis: [1, 0, 0])
         if animated {
+            wake(for: 0.4)
             leverPivot.move(to: t, relativeTo: lever, duration: 0.18, timingFunction: .easeIn)
         } else {
             leverPivot.transform = t
@@ -445,7 +613,7 @@ final class RoomCoordinator {
     /// poi ruota verso di te e vola fino all'incavo sul muro. `arrived` arriva quando è lì:
     /// da quel momento la sostituisce la leva dell'interfaccia, che fa il «pop» dentro l'incavo.
     func popLever(toScreen point: CGPoint, apparentSize: CGFloat, arrived: @escaping () -> Void) {
-        guard let view else { arrived(); return }
+        wake(for: 3.5)
         lever.isEnabled = true
         setLever(up: true, animated: false)
         let home = leverHome
@@ -471,16 +639,23 @@ final class RoomCoordinator {
 
             // Ruota verso di te e vola al muro: la faccia del tasto guarda la camera
             // e la sua base appare grande quanto la leva dell'interfaccia.
-            guard let ray = view.ray(through: point) else {
+            self.wake(for: 1.5)
+            guard let view = self.arView, let ray = view.ray(through: point) else {
                 self.lever.isEnabled = false
                 arrived()
                 return
             }
-            let height = max(Float(view.bounds.height), 1)
-            let fov = self.camera.camera.fieldOfViewInDegrees * .pi / 180
-            let depth = 0.036 * height / (max(Float(apparentSize), 1) * 2 * tan(fov / 2))
             let rotation = self.camera.orientation(relativeTo: nil) * simd_quatf(angle: .pi / 2, axis: [1, 0, 0])
-            let top = ray.origin + simd_normalize(ray.direction) * depth
+            let direction = simd_normalize(ray.direction)
+            // Misura: a 1 m dalla camera quanto appare larga la base? Poi la distanza giusta in proporzione.
+            let probe = ray.origin + direction * 1
+            var depth: Float = 1.8
+            if let p1 = view.project(probe + rotation.act([-0.018, 0, 0])),
+               let p2 = view.project(probe + rotation.act([0.018, 0, 0])) {
+                let atOneMeter = Float(hypot(p2.x - p1.x, p2.y - p1.y))
+                if atOneMeter > 1 { depth = atOneMeter / max(Float(apparentSize), 1) }
+            }
+            let top = ray.origin + direction * depth
             let destination = Transform(scale: .one, rotation: rotation, translation: top - rotation.act([0, 0.012, 0]))
             self.lever.move(to: destination, relativeTo: nil, duration: 0.6, timingFunction: .easeInOut)
             Haptics.play(.swipe)
@@ -543,6 +718,7 @@ final class RoomCoordinator {
             && list.last?.id == albums.last?.id && list[safe: list.count / 2]?.id == albums[safe: albums.count / 2]?.id
         guard !same else { return }
         albums = list
+        wake(for: 0.6)
         crateIndex = min(crateIndex, max(list.count - 1, 0))
         if let index = pickedIndex, !list.indices.contains(index) { pickedIndex = nil }
         for slot in slots { slot.index = -1 }
@@ -552,6 +728,8 @@ final class RoomCoordinator {
     func setCrateIndex(_ index: Int) {
         guard index != crateIndex, albums.indices.contains(index) else { return }
         crateIndex = index
+        // In cassa si sfoglia a raffica: il 3D resta sveglio un po' di più.
+        wake(for: 1.5)
         assignSlots(immediate: false)
     }
 
@@ -761,8 +939,6 @@ final class RoomCoordinator {
             picked.cover.model?.materials = [material]
             picked.cover.isEnabled = true
             picked.coverKey = key
-            flyLabel.model?.materials = [material]
-            discLabel.model?.materials = [material]
         } else {
             picked.cover.isEnabled = false
         }
@@ -776,6 +952,7 @@ final class RoomCoordinator {
             completion()
             return
         }
+        wake(for: 7.5)
         // La busta "scelta" prende il posto di quella nella cassa.
         picked.hinge.transform = world(of: slot.hinge)
         picked.sleeve.model?.materials = slot.sleeve.model?.materials ?? []
@@ -830,11 +1007,11 @@ final class RoomCoordinator {
             }
             try? await Task.sleep(for: .seconds(0.85))
 
-            // 4. Ruota sull'asse orizzontale: da in piedi a piatto, davanti alla busta.
+            // 4. Ruota sull'asse orizzontale: da in piedi a piatto, salendo sopra la busta.
             let landing = self.world(of: self.disc)
             var flat = Transform()
             flat.rotation = landing.rotation
-            flat.translation = center + towards * 0.05 + [0, 0.02, 0]
+            flat.translation = center + towards * 0.06 + [0, 0.2, 0]
             self.flyDisc.move(to: flat, relativeTo: nil, duration: 0.75, timingFunction: .easeInOut)
             try? await Task.sleep(for: .seconds(0.75))
             Haptics.play(.click)
@@ -864,6 +1041,7 @@ final class RoomCoordinator {
             completion()
             return
         }
+        wake(for: 7)
         Task { @MainActor [weak self] in
             guard let self else { return }
             let record = self.picked.hinge
@@ -889,7 +1067,7 @@ final class RoomCoordinator {
             record.move(to: aside, relativeTo: nil, duration: 1.3, timingFunction: .easeInOut)
             var flat = Transform()
             flat.rotation = landing.rotation
-            flat.translation = center + towards * 0.05 + [0, 0.02, 0]
+            flat.translation = center + towards * 0.06 + [0, 0.2, 0]
             self.flyDisc.move(to: flat, relativeTo: nil, duration: 1.3, timingFunction: .easeInOut)
             try? await Task.sleep(for: .seconds(1.5))
 
@@ -929,6 +1107,7 @@ final class RoomCoordinator {
     /// Disco già sul piatto (riaprendo l'app dentro la sala).
     func restorePlatter(index: Int?) {
         guard let index, albums.indices.contains(index) else { return }
+        wake(for: 1)
         pickedIndex = index
         onPlatter = index
         picked.index = index
@@ -945,13 +1124,17 @@ final class RoomCoordinator {
 
     func setArm(progress: Double?, lifted: Bool) {
         let changed = (armProgress == nil) != (progress == nil) || armLifted != lifted
-        let moved = abs((armProgress ?? -1) - (progress ?? -1)) > 0.004
+        // Da fermo il braccio si aggiorna solo ogni tanto (2% dell'album, meno di mezzo grado):
+        // così il 3D non si riaccende di continuo.
+        let step = arView == nil ? 0.02 : 0.004
+        let moved = abs((armProgress ?? -1) - (progress ?? -1)) > step
         guard changed || moved else { return }
         let wasResting = armProgress == nil
         armProgress = progress
         armLifted = lifted
         let angle: Float = progress.map { -30 - 12 * Float(min(max($0, 0), 1)) } ?? 0
         let duration: TimeInterval = changed ? 1.1 : 0.5
+        wake(for: duration + 0.3)
         var t = armPivot.transform
         t.rotation = simd_quatf(angle: angle * .pi / 180, axis: [0, 1, 0])
         t.translation = [0.17, lifted ? 0.116 : 0.104, -0.10]
@@ -969,6 +1152,7 @@ final class RoomCoordinator {
     func setVolume(_ volume: Float) {
         let v = min(max(volume, 0), 1)
         guard abs(v - lastVolume) > 0.001 else { return }
+        if lastVolume >= 0 { wake(for: 0.8) }
         lastVolume = v
         // Su = verso il fondo (volume alto), come il cursore sullo schermo.
         faderKnob.position.z = 0.08 - v * 0.09
@@ -978,7 +1162,10 @@ final class RoomCoordinator {
 
     /// La scena scivola a sinistra di qualche punto (spostando la camera, così non resta una striscia vuota).
     func setShift(points: CGFloat) {
-        shiftTarget = Float(points)
+        let target = Float(points)
+        guard target != shiftTarget else { return }
+        shiftTarget = target
+        wake(for: 1)
     }
 
     private func cameraPosition(for pose: CameraPose) -> SIMD3<Float> {
@@ -992,7 +1179,7 @@ final class RoomCoordinator {
         self.pose = pose
         camera.camera.fieldOfViewInDegrees = pose.fov
         var offset = SIMD3<Float>.zero
-        if shift != 0, let height = view.map({ Float($0.bounds.height) }), height > 0 {
+        if shift != 0, let height = host.map({ Float($0.bounds.height) }), height > 0 {
             let az = pose.azimuth * .pi / 180
             let right = SIMD3<Float>(cos(az), 0, -sin(az))
             let metersPerPoint = 2 * distance * tan(pose.fov * .pi / 360) / height
@@ -1006,15 +1193,18 @@ final class RoomCoordinator {
     }
 
     func showCrate(duration: Double = 1.6) {
+        wake(for: duration + 0.3)
         animateCamera(to: cratePose, duration: duration)
     }
 
     func showTurntable(duration: Double = 1.5) {
+        wake(for: duration + 0.3)
         animateCamera(to: Self.turntablePose, duration: duration)
     }
 
     /// Posa immediata (quando si riapre l'app già dentro la sala).
     func jump(toCrate: Bool) {
+        wake(for: 0.6)
         cameraMove = nil
         applyCamera(toCrate ? cratePose : Self.turntablePose)
         setLeverVisible(false)
@@ -1023,10 +1213,11 @@ final class RoomCoordinator {
     /// L'arrivo: macro dall'alto sulla leva (dove era quella della Home), poi la camera si allontana
     /// fino all'assonometria, fa un giro completo e si ferma. Poi tocca alla leva (`popLever`).
     func startIntro(leverScreenY: CGFloat, finished: @escaping () -> Void) {
-        guard let view else { return }
+        guard let host else { return }
+        wake(for: 11)
         setLever(up: true, animated: false)
         setLeverVisible(true)
-        let size = view.bounds.size
+        let size = host.bounds.size
         let height = max(Float(size.height), 1)
         // La base della leva (3,6 cm) deve apparire larga 80 punti, nello stesso punto della Home.
         let metersPerPoint: Float = 0.036 / 80
@@ -1062,6 +1253,12 @@ final class RoomCoordinator {
 
     private func tick(_ dt: TimeInterval) {
         clock += dt
+        framesSinceWake += 1
+        if framesSinceWake == 2, let host {
+            // Il 3D ha già disegnato: via la foto (e il riflesso finto: ora gira il piatto vero).
+            host.still.isHidden = true
+            updateSheen()
+        }
         if spinning {
             platterAngle -= Float(dt) * 2 * .pi * (33.333 / 60)
             platter.orientation = simd_quatf(angle: platterAngle, axis: [0, 1, 0])
@@ -1097,6 +1294,7 @@ final class RoomCoordinator {
             }
         }
         layoutCrate(dt: dt)
+        sleepIfIdle()
     }
 
     private func easeCubic(_ x: Double) -> Double {
